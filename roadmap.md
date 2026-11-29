@@ -313,3 +313,12 @@ Implementar el núcleo temporal compartido (hotelToday en store y todas las pant
 - Clave inválida, firma inválida, timestamp caducado, ID de otra integración y clave revocada → 401.
 - 0 funciones públicas ejecutables sin sesión; la sesión autorizada sigue operando. Typecheck OK.
 - **Prioridad 1 cerrada.** Prioridad 2 (validación visual PC/móvil/tablet) pendiente por presupuesto.
+
+## Prioridad 2 — validación integral (29/11/2026)
+- [x] Recuperada versión estable c103d23 y leído alcance autorizado; no reconstrucciones, migraciones ni nuevas funcionalidades.
+- [x] Suite completa: 291 pasadas, 6 omitidas, cero fallos.
+- [x] Revisión básica de seguridad sin hallazgos en las comprobaciones realizadas.
+- [ ] Revisión profunda posterior a API propia iniciada; esperar resultado, sin asumir certificación.
+- [ ] Revisar evidencias de 24 vistas de Validación P0: ocho módulos en PC 1280×900, móvil 390×844 y tablet 768×1024; primera pasada sin errores de consola ni desbordamiento global.
+- [ ] Comprobar controles/formularios sin guardar, demo separada, permisos y exposición de secretos; documentar límites y estado de compilación.
+- No escribir datos ni tocar Hotel Homeless; detenerse al terminar para revisión de Franco.

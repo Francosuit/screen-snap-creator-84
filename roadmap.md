@@ -322,3 +322,10 @@ Implementar el núcleo temporal compartido (hotelToday en store y todas las pant
 - [ ] Revisar evidencias de 24 vistas de Validación P0: ocho módulos en PC 1280×900, móvil 390×844 y tablet 768×1024; primera pasada sin errores de consola ni desbordamiento global.
 - [ ] Comprobar controles/formularios sin guardar, demo separada, permisos y exposición de secretos; documentar límites y estado de compilación.
 - No escribir datos ni tocar Hotel Homeless; detenerse al terminar para revisión de Franco.
+
+## Seguridad multi-hotel — 01/12/2026
+- Causa: `has_hotel_role` (SECURITY DEFINER) aceptaba cualquier `_uid`, permitiendo a un usuario con sesión consultar roles ajenos.
+- Migración 0014: la función solo responde para el propio usuario (`_uid = auth.uid()`) o para el servidor (sin sesión de usuario). Sin cambios de datos ni permisos.
+- Verificado con sesión real: propio hotel true; roles de otros usuarios/hoteles false; anon sin permiso de ejecución; políticas y `suite_can_access` siguen funcionando.
+- «Modo demo»: solo estaba en la barra lateral (oculta bajo 1024 px). Añadido rótulo en la barra superior para móvil/tablet.
+- Pendiente: probar lecturas de la API propia con una credencial nueva (las de prueba están revocadas).

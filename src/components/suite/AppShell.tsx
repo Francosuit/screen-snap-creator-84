@@ -117,6 +117,7 @@ function Topbar() {
             ))}
           </DropdownMenuContent>
         </DropdownMenu>
+        {isDemo && <span className="shrink-0 rounded-full border px-2 py-0.5 text-[11px] font-medium text-muted-foreground lg:hidden">Modo demo</span>}
 
         <div className="ml-auto hidden text-sm text-muted-foreground md:block">
           <span className="mr-3 text-xs">{{ local: "Guardado solo en este navegador", loading: "Cargando…", saved: "Guardado en la nube", pending: "Guardando…", error: "Error al guardar" }[cloud]}</span>

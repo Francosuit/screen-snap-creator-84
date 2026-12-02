@@ -329,3 +329,9 @@ Implementar el núcleo temporal compartido (hotelToday en store y todas las pant
 - Verificado con sesión real: propio hotel true; roles de otros usuarios/hoteles false; anon sin permiso de ejecución; políticas y `suite_can_access` siguen funcionando.
 - «Modo demo»: solo estaba en la barra lateral (oculta bajo 1024 px). Añadido rótulo en la barra superior para móvil/tablet.
 - Pendiente: probar lecturas de la API propia con una credencial nueva (las de prueba están revocadas).
+
+## Validación 2026-12-02 (desde bc4ab66)
+- C Seguridad: 0014 aplicada (has_hotel_role usa auth.uid(), anon sin EXECUTE) — VALIDADO.
+- D Calidad: typecheck limpio sobre bc4ab66 — VALIDADO (291 pruebas: evidencia histórica).
+- B Modo demo: rótulo visible en PC/tablet/móvil en demo — VALIDADO; ausencia en hotel real solo por código (isDemo), pendiente vista con sesión real.
+- A API propia: rechazo 401 con credencial inválida en ambos endpoints — PROBADO. Pendiente: credencial temporal en Validación P0 (requiere sesión del dueño) para repetir 200/403/excludedZeroNight/revocación.

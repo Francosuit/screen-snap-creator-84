@@ -335,3 +335,10 @@ Implementar el núcleo temporal compartido (hotelToday en store y todas las pant
 - D Calidad: typecheck limpio sobre bc4ab66 — VALIDADO (291 pruebas: evidencia histórica).
 - B Modo demo: rótulo visible en PC/tablet/móvil en demo — VALIDADO; ausencia en hotel real solo por código (isDemo), pendiente vista con sesión real.
 - A API propia: rechazo 401 con credencial inválida en ambos endpoints — PROBADO. Pendiente: credencial temporal en Validación P0 (requiere sesión del dueño) para repetir 200/403/excludedZeroNight/revocación.
+
+## Fase comercial SaaS (dic 2026)
+- Bloque 1 API propia: PENDIENTE — falta sesión del propietario de «Validación P0» para crear credencial temporal.
+- Bloque 2 motor de planes/límites (`src/lib/suite/plans.ts`): PROBADO (pruebas unitarias). Precios sin fijar.
+- Siguiente: migración aditiva de planes/suscripciones/historial (requiere autorización), luego administración central y pantallas.
+- Bloque 3 pagos: sin activar; cobros SaaS separados de cobros a huéspedes.
+- Bloque 5: Quendoo espera sandbox.

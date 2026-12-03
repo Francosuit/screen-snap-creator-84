@@ -26,6 +26,7 @@ export type Database = {
           hotel_id: string
           id: number
         }
+        ComputedFields: never
         Insert: {
           action: string
           actor?: string | null
@@ -55,21 +56,22 @@ export type Database = {
           id: string
           name: string
           owner_id: string
-          state: Json
+          state: NonNullable<Json>
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           id?: string
           name?: string
           owner_id: string
-          state?: Json
+          state?: NonNullable<Json>
           updated_at?: string
         }
         Update: {
           id?: string
           name?: string
           owner_id?: string
-          state?: Json
+          state?: NonNullable<Json>
           updated_at?: string
         }
         Relationships: []
@@ -82,6 +84,7 @@ export type Database = {
           updated_by: string | null
           year: number
         }
+        ComputedFields: never
         Insert: {
           hotel_id: string
           months: number[]
@@ -113,6 +116,7 @@ export type Database = {
           name: string
           number: number
         }
+        ComputedFields: never
         Insert: {
           hotel_id: string
           id?: string
@@ -137,15 +141,16 @@ export type Database = {
       }
       hotel_guests: {
         Row: {
-          data: Json
+          data: NonNullable<Json>
           hotel_id: string
           id: string
           updated_at: string
           updated_by: string | null
           version: number
         }
+        ComputedFields: never
         Insert: {
-          data: Json
+          data: NonNullable<Json>
           hotel_id: string
           id: string
           updated_at?: string
@@ -153,7 +158,7 @@ export type Database = {
           version?: number
         }
         Update: {
-          data?: Json
+          data?: NonNullable<Json>
           hotel_id?: string
           id?: string
           updated_at?: string
@@ -172,15 +177,16 @@ export type Database = {
       }
       hotel_incidents: {
         Row: {
-          data: Json
+          data: NonNullable<Json>
           hotel_id: string
           id: string
           updated_at: string
           updated_by: string | null
           version: number
         }
+        ComputedFields: never
         Insert: {
-          data: Json
+          data: NonNullable<Json>
           hotel_id: string
           id: string
           updated_at?: string
@@ -188,7 +194,7 @@ export type Database = {
           version?: number
         }
         Update: {
-          data?: Json
+          data?: NonNullable<Json>
           hotel_id?: string
           id?: string
           updated_at?: string
@@ -220,6 +226,7 @@ export type Database = {
           role: Database["public"]["Enums"]["hotel_role"]
           token: string
         }
+        ComputedFields: never
         Insert: {
           accepted_at?: string | null
           accepted_by?: string | null
@@ -269,6 +276,7 @@ export type Database = {
           role: Database["public"]["Enums"]["hotel_role"]
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           active?: boolean
           email?: string
@@ -301,7 +309,7 @@ export type Database = {
       }
       hotel_reservations: {
         Row: {
-          data: Json
+          data: NonNullable<Json>
           guest_id: string | null
           hotel_id: string
           id: string
@@ -309,9 +317,10 @@ export type Database = {
           updated_by: string | null
           version: number
         }
+        ComputedFields: never
         Insert: {
-          data: Json
-          guest_id?: string | null
+          data: NonNullable<Json>
+          guest_id?: never
           hotel_id: string
           id: string
           updated_at?: string
@@ -319,8 +328,8 @@ export type Database = {
           version?: number
         }
         Update: {
-          data?: Json
-          guest_id?: string | null
+          data?: NonNullable<Json>
+          guest_id?: never
           hotel_id?: string
           id?: string
           updated_at?: string
@@ -346,15 +355,16 @@ export type Database = {
       }
       hotel_room_operations: {
         Row: {
-          data: Json
+          data: NonNullable<Json>
           hotel_id: string
           id: string
           updated_at: string
           updated_by: string | null
           version: number
         }
+        ComputedFields: never
         Insert: {
-          data: Json
+          data: NonNullable<Json>
           hotel_id: string
           id: string
           updated_at?: string
@@ -362,7 +372,7 @@ export type Database = {
           version?: number
         }
         Update: {
-          data?: Json
+          data?: NonNullable<Json>
           hotel_id?: string
           id?: string
           updated_at?: string
@@ -400,6 +410,7 @@ export type Database = {
           view: string | null
           window_side: string | null
         }
+        ComputedFields: never
         Insert: {
           archived?: boolean
           bath?: string | null
@@ -452,15 +463,16 @@ export type Database = {
       }
       hotel_tasks: {
         Row: {
-          data: Json
+          data: NonNullable<Json>
           hotel_id: string
           id: string
           updated_at: string
           updated_by: string | null
           version: number
         }
+        ComputedFields: never
         Insert: {
-          data: Json
+          data: NonNullable<Json>
           hotel_id: string
           id: string
           updated_at?: string
@@ -468,7 +480,7 @@ export type Database = {
           version?: number
         }
         Update: {
-          data?: Json
+          data?: NonNullable<Json>
           hotel_id?: string
           id?: string
           updated_at?: string
@@ -502,6 +514,7 @@ export type Database = {
           updated_at: string
           zones: string[]
         }
+        ComputedFields: never
         Insert: {
           address?: string
           archived?: boolean
@@ -543,6 +556,7 @@ export type Database = {
           display_name: string
           id: string
         }
+        ComputedFields: never
         Insert: {
           company_name?: string
           created_at?: string
@@ -575,6 +589,7 @@ export type Database = {
           response: Json | null
           status: string
         }
+        ComputedFields: never
         Insert: {
           attempts?: number
           direction: string
@@ -647,6 +662,7 @@ export type Database = {
           signing_secret_ciphertext: string
           status: string
         }
+        ComputedFields: never
         Insert: {
           api_key_ciphertext: string
           created_at?: string
@@ -704,6 +720,7 @@ export type Database = {
           integration_id: string
           room_number: string
         }
+        ComputedFields: never
         Insert: {
           external_code: string
           hotel_id: string
@@ -739,6 +756,7 @@ export type Database = {
           request_count: number
           window_start: string
         }
+        ComputedFields: never
         Insert: {
           integration_id: string
           request_count?: number
@@ -759,11 +777,80 @@ export type Database = {
           },
         ]
       }
+      suite_subscription_events: {
+        Row: {
+          actor: string | null
+          at: string
+          from_plan: string | null
+          from_status: string | null
+          id: number
+          organization_id: string
+          reason: string | null
+          to_plan: string | null
+          to_status: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          actor?: string | null
+          at?: string
+          from_plan?: string | null
+          from_status?: string | null
+          id?: never
+          organization_id: string
+          reason?: string | null
+          to_plan?: string | null
+          to_status?: string | null
+        }
+        Update: {
+          actor?: string | null
+          at?: string
+          from_plan?: string | null
+          from_status?: string | null
+          id?: never
+          organization_id?: string
+          reason?: string | null
+          to_plan?: string | null
+          to_status?: string | null
+        }
+        Relationships: []
+      }
+      suite_subscriptions: {
+        Row: {
+          created_at: string
+          current_period_end: string | null
+          organization_id: string
+          plan_key: string
+          status: string
+          trial_ends_at: string | null
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          current_period_end?: string | null
+          organization_id: string
+          plan_key: string
+          status: string
+          trial_ends_at?: string | null
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          current_period_end?: string | null
+          organization_id?: string
+          plan_key?: string
+          status?: string
+          trial_ends_at?: string | null
+          updated_at?: string
+        }
+        Relationships: []
+      }
       user_roles: {
         Row: {
           role: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           role?: string
           user_id: string
@@ -834,7 +921,7 @@ export type Database = {
         Args: { _hotel: string; _module: string }
         Returns: boolean
       }
-      suite_claim_invites: { Args: never; Returns: number }
+      suite_claim_invites: { Args: Record<PropertyKey, never>; Returns: number }
       suite_configure_api_integration: {
         Args: {
           _hotel: string

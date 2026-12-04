@@ -777,6 +777,79 @@ export type Database = {
           },
         ]
       }
+      suite_plans: {
+        Row: {
+          active: boolean
+          additional_hotel_price_monthly_cents: number | null
+          additional_hotel_price_yearly_cents: number | null
+          api_requests_per_minute: number | null
+          commercial_terms: string
+          created_at: string
+          currency: string
+          description: string
+          display_order: number
+          features: string[]
+          included_hotels: number
+          integrations: string[]
+          key: string
+          max_hotels: number | null
+          max_rooms: number | null
+          max_users: number | null
+          modules: string[]
+          name: string
+          price_monthly_cents: number | null
+          price_yearly_cents: number | null
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          active?: boolean
+          additional_hotel_price_monthly_cents?: number | null
+          additional_hotel_price_yearly_cents?: number | null
+          api_requests_per_minute?: number | null
+          commercial_terms?: string
+          created_at?: string
+          currency?: string
+          description?: string
+          display_order?: number
+          features?: string[]
+          included_hotels?: number
+          integrations?: string[]
+          key: string
+          max_hotels?: number | null
+          max_rooms?: number | null
+          max_users?: number | null
+          modules: string[]
+          name: string
+          price_monthly_cents?: number | null
+          price_yearly_cents?: number | null
+          updated_at?: string
+        }
+        Update: {
+          active?: boolean
+          additional_hotel_price_monthly_cents?: number | null
+          additional_hotel_price_yearly_cents?: number | null
+          api_requests_per_minute?: number | null
+          commercial_terms?: string
+          created_at?: string
+          currency?: string
+          description?: string
+          display_order?: number
+          features?: string[]
+          included_hotels?: number
+          integrations?: string[]
+          key?: string
+          max_hotels?: number | null
+          max_rooms?: number | null
+          max_users?: number | null
+          modules?: string[]
+          name?: string
+          price_monthly_cents?: number | null
+          price_yearly_cents?: number | null
+          updated_at?: string
+        }
+        Relationships: []
+      }
       suite_subscription_events: {
         Row: {
           actor: string | null
@@ -843,7 +916,15 @@ export type Database = {
           trial_ends_at?: string | null
           updated_at?: string
         }
-        Relationships: []
+        Relationships: [
+          {
+            foreignKeyName: "suite_subscriptions_catalog_plan_fk"
+            columns: ["plan_key"]
+            isOneToOne: false
+            referencedRelation: "suite_plans"
+            referencedColumns: ["key"]
+          },
+        ]
       }
       user_roles: {
         Row: {

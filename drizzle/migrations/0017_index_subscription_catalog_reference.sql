@@ -1,0 +1,1 @@
+CREATE INDEX suite_subscriptions_plan_key_idx ON public.suite_subscriptions (plan_key);

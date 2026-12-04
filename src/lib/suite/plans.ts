@@ -1,33 +1,22 @@
 import type { ModuleKey } from "./staff-access";
 
 /**
- * Commercial plan catalog and entitlement engine (pure, no I/O).
- * Single source of plan limits: never hard-code limits elsewhere.
- * Prices are null until the business fixes them (no invented prices).
+ * Pure entitlement rules. Definitions come from suite_plans, never a fallback catalog.
+ * Inject a freshly read catalog; no subscription always retains legacy access.
  */
 export type PlanKey = "starter" | "professional" | "enterprise";
 export type SubscriptionStatus = "trialing" | "active" | "pending_payment" | "past_due" | "suspended" | "canceled" | "expired";
 
 export interface PlanLimits { hotels: number | null; rooms: number | null; users: number | null; apiRequestsPerMinute: number | null }
 export interface Plan {
-  key: PlanKey; name: string; active: boolean;
+  key: string; name: string; description: string; active: boolean; displayOrder: number;
   priceMonthlyCents: number | null; priceYearlyCents: number | null; currency: "EUR";
   limits: PlanLimits; // null = unlimited
   modules: ModuleKey[]; integrations: string[]; features: string[];
+  commercialTerms: string; includedHotels: number;
+  additionalHotelPriceMonthlyCents: number | null; additionalHotelPriceYearlyCents: number | null;
 }
-
-const CORE: ModuleKey[] = ["dashboard", "hotel", "reservas", "habitaciones", "tareas", "huespedes", "personal", "configuracion"];
-
-export const PLAN_CATALOG: Record<PlanKey, Plan> = {
-  starter: { key: "starter", name: "Starter", active: true, priceMonthlyCents: null, priceYearlyCents: null, currency: "EUR",
-    limits: { hotels: 1, rooms: 20, users: 5, apiRequestsPerMinute: 30 }, modules: CORE, integrations: [], features: [] },
-  professional: { key: "professional", name: "Professional", active: true, priceMonthlyCents: null, priceYearlyCents: null, currency: "EUR",
-    limits: { hotels: 3, rooms: 120, users: 25, apiRequestsPerMinute: 120 }, modules: [...CORE, "control", "mensajes", "integraciones"],
-    integrations: ["suite_api", "quendoo"], features: ["revenue"] },
-  enterprise: { key: "enterprise", name: "Enterprise", active: true, priceMonthlyCents: null, priceYearlyCents: null, currency: "EUR",
-    limits: { hotels: null, rooms: null, users: null, apiRequestsPerMinute: 600 }, modules: [...CORE, "control", "mensajes", "integraciones"],
-    integrations: ["suite_api", "quendoo", "channex", "mews"], features: ["revenue", "priority_support"] },
-};
+export type PlanCatalog = Readonly<Record<string, Plan>>;
 
 export interface Subscription { planKey: PlanKey; status: SubscriptionStatus; trialEndsAt?: string | null; currentPeriodEnd?: string | null }
 export interface Usage { hotels: number; rooms: number; users: number }
@@ -43,39 +32,47 @@ export function accessLevel(sub: Subscription | null, now = new Date()): Access 
   return OPERATIONAL.includes(sub.status) ? "full" : "read_only";
 }
 
-export type Denial = "read_only" | "limit_hotels" | "limit_rooms" | "limit_users" | "module_not_included" | "integration_not_included";
+export type Denial = "read_only" | "limit_hotels" | "limit_rooms" | "limit_users" | "module_not_included" | "integration_not_included" | "plan_unavailable";
 export type Check = { ok: true } | { ok: false; reason: Denial };
 const OK: Check = { ok: true };
 
-const plan = (sub: Subscription) => PLAN_CATALOG[sub.planKey];
 const under = (limit: number | null, current: number) => limit === null || current < limit;
 
-export function canCreate(sub: Subscription | null, kind: "hotels" | "rooms" | "users", usage: Usage, now = new Date()): Check {
+export function canCreate(sub: Subscription | null, kind: "hotels" | "rooms" | "users", usage: Usage, catalog: PlanCatalog, now = new Date()): Check {
   if (accessLevel(sub, now) === "read_only") return { ok: false, reason: "read_only" };
   if (!sub) return OK;
-  return under(plan(sub).limits[kind], usage[kind]) ? OK : { ok: false, reason: `limit_${kind}` };
+  const p = catalog[sub.planKey];
+  if (!p) return { ok: false, reason: "plan_unavailable" };
+  return under(p.limits[kind], usage[kind]) ? OK : { ok: false, reason: `limit_${kind}` };
 }
 
-export function canUseModule(sub: Subscription | null, module: ModuleKey): Check {
+export function canUseModule(sub: Subscription | null, module: ModuleKey, catalog: PlanCatalog): Check {
   if (!sub) return OK;
-  return plan(sub).modules.includes(module) ? OK : { ok: false, reason: "module_not_included" };
+  const p = catalog[sub.planKey];
+  if (!p) return { ok: false, reason: "plan_unavailable" };
+  return p.modules.includes(module) ? OK : { ok: false, reason: "module_not_included" };
 }
 
-export function canEnableIntegration(sub: Subscription | null, integration: string, now = new Date()): Check {
+export function canEnableIntegration(sub: Subscription | null, integration: string, catalog: PlanCatalog, now = new Date()): Check {
   if (accessLevel(sub, now) === "read_only") return { ok: false, reason: "read_only" };
   if (!sub) return OK;
-  return plan(sub).integrations.includes(integration) ? OK : { ok: false, reason: "integration_not_included" };
+  const p = catalog[sub.planKey];
+  if (!p) return { ok: false, reason: "plan_unavailable" };
+  return p.integrations.includes(integration) ? OK : { ok: false, reason: "integration_not_included" };
 }
 
 /** Plan right AND staff permission must both allow it. */
-export const moduleAllowed = (sub: Subscription | null, module: ModuleKey, staffModules: string[]) =>
-  canUseModule(sub, module).ok && staffModules.includes(module);
+export const moduleAllowed = (sub: Subscription | null, module: ModuleKey, staffModules: string[], catalog: PlanCatalog) =>
+  canUseModule(sub, module, catalog).ok && staffModules.includes(module);
 
 /** Downgrade allowed only if current usage fits target limits (no data is removed to fit). */
-export function canChangePlan(target: PlanKey, usage: Usage): Check {
-  const p = PLAN_CATALOG[target];
-  if (!p.active) return { ok: false, reason: "module_not_included" };
-  for (const k of ["hotels", "rooms", "users"] as const) if (!(p.limits[k] === null || usage[k] <= p.limits[k]!)) return { ok: false, reason: `limit_${k}` };
+export function canChangePlan(target: string, usage: Usage, catalog: PlanCatalog): Check {
+  const p = catalog[target];
+  if (!p?.active) return { ok: false, reason: "plan_unavailable" };
+  for (const k of ["hotels", "rooms", "users"] as const) {
+    const limit = p.limits[k];
+    if (limit !== null && usage[k] > limit) return { ok: false, reason: `limit_${k}` };
+  }
   return OK;
 }
 

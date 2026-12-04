@@ -113,6 +113,20 @@
       "when": 1796283372435,
       "tag": "0015_suite_subscriptions",
       "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1796372326792,
+      "tag": "0016_suite_plan_catalog",
+      "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1796372342060,
+      "tag": "0017_index_subscription_catalog_reference",
+      "breakpoints": true
     }
   ]
 }

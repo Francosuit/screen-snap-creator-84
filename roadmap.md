@@ -1,5 +1,13 @@
 # Roadmap
 
+## Sprint 05 / Fase 1 — catálogo comercial (04/12/2026)
+- [x] Inspeccionados motor, pruebas, tipos, migración 0015 y esquema real: `reason` ya existe; suscripciones e historial vacíos.
+- [x] Autorizada la migración incremental del catálogo; no asignar planes a los tres hoteles existentes.
+- [ ] Crear catálogo persistente con precios y suplementos sin fijar, Hotel en Vivo esencial y referencia desde suscripciones.
+- [ ] Reutilizar el motor con catálogo inyectado, sin límites duplicados ni conexión a pantallas/PMS.
+- [ ] Validar creación/edición/activación en base aislada, historial, lectura, acceso legacy e integridad de hoteles.
+- [ ] Ejecutar pruebas relacionadas, comprobar compilación automática y entregar informe; detenerse antes de Fase 2.
+
 ## Fase prioritaria — Centro de Integraciones y API propia (28 nov 2026)
 - [x] Conservado el procesador inbound existente y separadas las credenciales propias de Suite de las credenciales de proveedores externos.
 - [x] Implementados contratos, generación criptográfica, cifrado backend, firma HMAC, expiración, permisos, mapeo exacto de habitaciones y catálogo extensible sin conexiones ficticias.

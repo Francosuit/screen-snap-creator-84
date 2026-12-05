@@ -1,12 +1,21 @@
 # Roadmap
 
-## Sprint 05 / Fase 1 — catálogo comercial (04/12/2026)
+## Fase 2 — suscripciones y planes comerciales (05/12/2026)
+- [x] Auditoría desde `92bfc0c`, árbol limpio: catálogo 0016/0017 aplicado; Starter/Professional/Enterprise activos; cero suscripciones y eventos; tres hoteles sin plan asignado.
+- [x] Suite inicial: 306 pruebas pasadas, 18 omitidas (12 de catálogo y 6 de invitaciones sin sus bases locales); cero fallos.
+- [x] Confirmado: solo administración global de Suite gestiona planes y suscripciones; las organizaciones sin suscripción conservan acceso legacy.
+- [ ] Aplicar, tras autorización específica, una migración aditiva para inicio, administración, historial con `reason`, límites y solo lectura en servidor; no tocar hoteles ni asignar planes.
+- [ ] Implementar funciones de servidor, pestaña administrativa en Configuración y experiencia responsive con precios pendientes explícitos.
+- [ ] Probar asignación/cambios/estados/historial, aislamiento, límites PMS/API y legacy en base local desechable; ejecutar suite, tipos/build y validación visual sin escrituras reales.
+- [ ] No iniciar Fase 3, cobros, Stripe ni Paddle. Fase 2 solo se cierra con todas las validaciones obligatorias.
+
+## Sprint 05 / Fase 1 — catálogo comercial (04/12/2026) — COMPLETADA
 - [x] Inspeccionados motor, pruebas, tipos, migración 0015 y esquema real: `reason` ya existe; suscripciones e historial vacíos.
 - [x] Autorizada la migración incremental del catálogo; no asignar planes a los tres hoteles existentes.
-- [ ] Crear catálogo persistente con precios y suplementos sin fijar, Hotel en Vivo esencial y referencia desde suscripciones.
-- [ ] Reutilizar el motor con catálogo inyectado, sin límites duplicados ni conexión a pantallas/PMS.
-- [ ] Validar creación/edición/activación en base aislada, historial, lectura, acceso legacy e integridad de hoteles.
-- [ ] Ejecutar pruebas relacionadas, comprobar compilación automática y entregar informe; detenerse antes de Fase 2.
+- [x] Catálogo persistente con precios y suplementos sin fijar, Hotel en Vivo esencial y referencia desde suscripciones (0016/0017).
+- [x] Motor reutilizado con catálogo inyectado, sin límites duplicados ni conexión a pantallas/PMS.
+- [x] Creación/edición/activación, historial, lectura, acceso legacy e integridad cubiertos por pruebas aisladas; ejecución local pendiente incorporada a Fase 2.
+- [x] Suite posterior: 306 pruebas pasadas, 18 omitidas; compilación automática previa OK.
 
 ## Fase prioritaria — Centro de Integraciones y API propia (28 nov 2026)
 - [x] Conservado el procesador inbound existente y separadas las credenciales propias de Suite de las credenciales de proveedores externos.

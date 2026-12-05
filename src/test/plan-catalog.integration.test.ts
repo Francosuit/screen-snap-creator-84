@@ -80,16 +80,16 @@ suite("persisted commercial catalog (isolated real PostgreSQL)", () => {
     expect(subscriptions[0]?.["status"]).toBe("active");
     const events = await sql`select from_plan,to_plan from suite_subscription_events where organization_id=${organization} order by id`;
     expect(events.map(e => [e["from_plan"],e["to_plan"]])).toEqual([[null,"starter"],["starter","professional"]]);
-    const catalog = parsePlanCatalog(await sql`select * from suite_plans`);
+    const catalog = parsePlanCatalog([...await sql`select * from suite_plans`]);
     expect(canUseModule({ planKey: "professional", status: "active" }, "hotel", catalog).ok).toBe(true);
   }));
 
   it("limits and modules are read from the edited persisted definition only", async () => fixture(async sql => {
     const subscription = { planKey: "starter" as const, status: "active" as const };
     const usage = { hotels: 1, rooms: 20, users: 3 };
-    expect(canCreate(subscription,"rooms",usage,parsePlanCatalog(await sql`select * from suite_plans`)).ok).toBe(false);
+    expect(canCreate(subscription,"rooms",usage,parsePlanCatalog([...await sql`select * from suite_plans`])).ok).toBe(false);
     await sql`update suite_plans set max_rooms=21,modules=array['hotel','control'] where key='starter'`;
-    const catalog = parsePlanCatalog(await sql`select * from suite_plans`);
+    const catalog = parsePlanCatalog([...await sql`select * from suite_plans`]);
     expect(canCreate(subscription,"rooms",usage,catalog).ok).toBe(true);
     expect(canUseModule(subscription,"control",catalog).ok).toBe(true);
     expect(canUseModule(subscription,"reservas",catalog).ok).toBe(false);

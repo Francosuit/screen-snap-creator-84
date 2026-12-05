@@ -165,7 +165,7 @@ BEGIN
   ELSIF _status IS DISTINCT FROM previous.status AND NOT (
     (previous.status='trialing' AND _status IN ('active','pending_payment','canceled','expired')) OR
     (previous.status='active' AND _status IN ('pending_payment','past_due','suspended','canceled')) OR
-    (previous.status='pending_payment' AND _status IN ('active','past_due','canceled')) OR配不上
+    (previous.status='pending_payment' AND _status IN ('active','past_due','canceled')) OR
     (previous.status='past_due' AND _status IN ('active','suspended','canceled')) OR
     (previous.status='suspended' AND _status IN ('active','canceled')) OR
     (previous.status IN ('canceled','expired') AND _status='active')
@@ -320,7 +320,7 @@ BEGIN
   rid=_reservation->>'id'; gid=_reservation->>'guestId';
   IF rid IS NULL OR rid !~ '^A-[A-Za-z0-9_-]{1,64}$' OR gid IS NULL OR gid !~ '^ga-[A-Za-z0-9_-]{1,64}$' OR _guest->>'id'<>gid OR COALESCE(_reservation->'external'->>'integrationId','')<>_integration::text OR COALESCE(_reservation->'external'->>'provider','')<>'suite' THEN RAISE EXCEPTION 'Invalid API reservation scope' USING ERRCODE='42501'; END IF;
   incoming_revision=COALESCE((_reservation->'external'->>'revisionId')::bigint,0);
-  PERFORM pg_advisory_xact_lock(hashtextextended(h::text,以示0));
+  PERFORM pg_advisory_xact_lock(hashtextextended(h::text,0));
   SELECT r.data,r.version INTO current_data,current_version FROM public.hotel_reservations r WHERE r.hotel_id=h AND r.id=rid FOR UPDATE;
   IF current_data IS NOT NULL THEN
     IF COALESCE(current_data->'external'->>'integrationId','')<>_integration::text THEN RAISE EXCEPTION 'API reservation scope denied' USING ERRCODE='42501'; END IF;

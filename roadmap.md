@@ -4,8 +4,8 @@
 - [x] Auditoría desde `92bfc0c`, árbol limpio: catálogo 0016/0017 aplicado; Starter/Professional/Enterprise activos; cero suscripciones y eventos; tres hoteles sin plan asignado.
 - [x] Suite inicial: 306 pruebas pasadas, 18 omitidas (12 de catálogo y 6 de invitaciones sin sus bases locales); cero fallos.
 - [x] Confirmado: solo administración global de Suite gestiona planes y suscripciones; las organizaciones sin suscripción conservan acceso legacy.
-- [ ] Aplicar, tras autorización específica, una migración aditiva para inicio, administración, historial con `reason`, límites y solo lectura en servidor; no tocar hoteles ni asignar planes.
-- [ ] Implementar funciones de servidor, pestaña administrativa en Configuración y experiencia responsive con precios pendientes explícitos.
+- [ ] Migración aditiva AUTORIZADA el 05/12/2026 para inicio, administración, historial con `reason`, límites y solo lectura en servidor; NO APLICADA ni validada en base local. Borrador en `docs/suite-subscriptions-phase2.draft.sql`; no tocar hoteles ni asignar planes.
+- [ ] Implementar funciones de servidor, pestaña administrativa en Configuración y experiencia responsive con precios pendientes explícitos. NO INICIADO: se agotaron los créditos durante la preparación del núcleo.
 - [ ] Probar asignación/cambios/estados/historial, aislamiento, límites PMS/API y legacy en base local desechable; ejecutar suite, tipos/build y validación visual sin escrituras reales.
 - [ ] No iniciar Fase 3, cobros, Stripe ni Paddle. Fase 2 solo se cierra con todas las validaciones obligatorias.
 

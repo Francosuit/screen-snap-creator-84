@@ -1,5 +1,12 @@
 # Roadmap
 
+## Prioridad — integraciones reales (07/12/2026)
+- [x] Franco confirma que ya dispone de acceso a un entorno de pruebas de Quendoo; todavía no hay credenciales Quendoo guardadas en el proyecto ni conexión externa verificada.
+- [ ] Auditar API propia, adaptador/registro, credenciales, inbound, idempotencia, trazabilidad y efecto en PMS sin reconstruir la arquitectura existente.
+- [ ] Completar y probar en aislamiento el mayor bloque vertical posible de Quendoo; distinguir pruebas internas de conexión real y no declarar operativa ninguna integración sin evidencia externa.
+- [ ] Verificar configuración por hotel, aislamiento, estado, sincronización, errores y revocación; solo Suite administra proveedores globales y cada hotel sus conexiones autorizadas.
+- [ ] Documentar bloqueos externos, credenciales necesarias, evidencia de reserva→PMS y siguiente bloque rentable. Sin migraciones sin autorización, publicación, hoteles reales, Hotel Homeless, planes ni suscripciones.
+
 ## Fase 2 — suscripciones y planes comerciales (05/12/2026)
 - [x] Auditoría desde `92bfc0c`, árbol limpio: catálogo 0016/0017 aplicado; Starter/Professional/Enterprise activos; cero suscripciones y eventos; tres hoteles sin plan asignado.
 - [x] Suite inicial: 306 pruebas pasadas, 18 omitidas (12 de catálogo y 6 de invitaciones sin sus bases locales); cero fallos.

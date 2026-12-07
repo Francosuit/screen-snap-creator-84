@@ -1,7 +1,8 @@
 # Roadmap
 
 ## Prioridad — integraciones reales (07/12/2026)
-- [x] Franco confirma que ya dispone de acceso a un entorno de pruebas de Quendoo; todavía no hay credenciales Quendoo guardadas en el proyecto ni conexión externa verificada.
+- [x] Franco confirma acceso a un entorno de pruebas de Quendoo y autoriza usar exclusivamente «Validación P0 — prueba de persistencia» para asociar la propiedad sandbox y crear reservas de prueba.
+- [x] Estado inicial de credenciales: no hay secretos Quendoo guardados ni conexión externa verificada; el formulario de credenciales se canceló y no se reintentó automáticamente.
 - [ ] Auditar API propia, adaptador/registro, credenciales, inbound, idempotencia, trazabilidad y efecto en PMS sin reconstruir la arquitectura existente.
 - [ ] Completar y probar en aislamiento el mayor bloque vertical posible de Quendoo; distinguir pruebas internas de conexión real y no declarar operativa ninguna integración sin evidencia externa.
 - [ ] Verificar configuración por hotel, aislamiento, estado, sincronización, errores y revocación; solo Suite administra proveedores globales y cada hotel sus conexiones autorizadas.

@@ -27,16 +27,16 @@ export interface InboundSnapshot { reservations: ExternalReservation[]; rooms: P
 export interface InboundStore {
   hotel(hotelId: string): Promise<InboundHotel | null>;
   load(hotelId: string, reservationId: string, guestId: string): Promise<InboundSnapshot>;
-  saveGuest(hotelId: string, guest: Guest): Promise<void>;
-  /** Insert when expectedVersion is null, otherwise compare-and-set on the row version. False = concurrent change. */
-  saveReservation(hotelId: string, reservation: ExternalReservation, expectedVersion: number | null): Promise<boolean>;
-  /** Production implementations may provide one transaction for guest + reservation. */
-  apply?(hotelId: string, guest: Guest, reservation: ExternalReservation, expectedVersion: number | null): Promise<'applied' | 'conflict' | 'duplicate' | 'overlap'>;
+  /** ONE transaction for guest + reservation + external mapping + processed revision, for every provider.
+   * Insert when expectedVersion is null, otherwise compare-and-set on the row version. Any failure persists nothing. */
+  apply(binding: InboundBinding, guest: Guest, reservation: ExternalReservation, expectedVersion: number | null): Promise<'applied' | 'conflict' | 'duplicate' | 'overlap'>;
+  /** Last feed revision durably processed for this binding (0 = never). */
+  cursor(binding: InboundBinding): Promise<number>;
+  /** Monotonic: never moves backwards. Returns the stored value. */
+  advanceCursor(binding: InboundBinding, revisionId: number): Promise<number>;
   read(hotelId: string, reservationId: string): Promise<ExternalReservation | null>;
   log(hotelId: string, binding: InboundBinding, outcome: InboundOutcome, revisionType: string): Promise<void>;
 }
-
-class Overlap extends Error {}
 
 /** Receive → validate → map → persist → durable read-back. Every outcome is logged without guest data. */
 export async function receiveRevision(store: InboundStore, binding: InboundBinding, input: unknown, now: Date): Promise<InboundOutcome> {
@@ -55,20 +55,10 @@ export async function receiveRevision(store: InboundStore, binding: InboundBindi
     if (plan.kind === 'duplicate') return finish({ status: 'duplicate', ...base });
     if (plan.kind === 'ignored') return finish({ status: 'ignored', reason: plan.reason, ...base });
     if (plan.kind === 'rejected') return finish({ status: 'rejected', reason: plan.reason, ...base });
-    try {
-      if (store.apply && binding.provider === 'suite') {
-        const applied = await store.apply(binding.hotelId, plan.guest, plan.reservation, snap.version);
-        if (applied === 'duplicate') return finish({ status: 'duplicate', ...base });
-        if (applied === 'conflict') continue;
-        if (applied === 'overlap') return finish({ status: 'rejected', reason: 'no_room_available', ...base });
-      } else {
-        await store.saveGuest(binding.hotelId, plan.guest);
-        if (!await store.saveReservation(binding.hotelId, plan.reservation, snap.version)) continue;
-      }
-    } catch (error) {
-      if (error instanceof Overlap) return finish({ status: 'rejected', reason: 'no_room_available', ...base });
-      throw error;
-    }
+    const applied = await store.apply(binding, plan.guest, plan.reservation, snap.version);
+    if (applied === 'duplicate') return finish({ status: 'duplicate', ...base });
+    if (applied === 'conflict') continue;
+    if (applied === 'overlap') return finish({ status: 'rejected', reason: 'no_room_available', ...base });
     const stored = await store.read(binding.hotelId, reservationId);
     if (!stored?.external || stored.external.revisionId < revisionId) throw new Error('Inbound read-back failed');
     return finish({ status: 'applied', action: plan.action, room: stored.room, ...base });
@@ -92,14 +82,57 @@ export function revisionWriter(store: InboundStore, binding: InboundBinding, now
       const stored = await store.read(binding.hotelId, outcome.reservationId);
       return !!stored?.external && stored.external.revisionId >= revision.id;
     },
+    async checkpoint(_scope, revisionId) { await store.advanceCursor(binding, revisionId); },
   };
+}
+
+export interface FeedClient {
+  feed(token: string, propertyId: string, input: unknown): Promise<{ booking_revisions: QuendooRevision[]; next_cursor: number }>;
+  acknowledge(token: string, revisionId: number): Promise<void>;
+}
+export interface FeedPull {
+  processed: number; acknowledged: number; cursor: number;
+  /** First revision the PMS refused. It stays unacknowledged and the cursor stays before it, so it returns after a fix. */
+  blocked: { revisionId: number; reason: string } | null;
+  /** True when the page budget ran out with revisions still waiting. */
+  more: boolean;
+}
+
+/** Feed is the truth: resume from the durable cursor, persist → read back → ACK → advance, one revision at a time.
+ * A crash anywhere repeats at most the current revision, which is then a harmless duplicate. */
+export async function pullBookingFeed(store: InboundStore, binding: InboundBinding, client: FeedClient, token: string, options: { limit?: number; maxPages?: number; now?: () => Date } = {}): Promise<FeedPull> {
+  const limit = options.limit ?? 50, maxPages = options.maxPages ?? 10, now = options.now ?? (() => new Date());
+  let cursor = await store.cursor(binding);
+  const result: FeedPull = { processed: 0, acknowledged: 0, cursor, blocked: null, more: false };
+  for (let pageNo = 0; pageNo < maxPages; pageNo++) {
+    const page = await client.feed(token, binding.propertyId, { since: cursor, limit });
+    for (const revision of page.booking_revisions) {
+      const outcome = await receiveRevision(store, binding, revision, now());
+      result.processed++;
+      if (outcome.status === 'rejected') { result.blocked = { revisionId: revision.id, reason: outcome.reason }; return result; }
+      if (outcome.status !== 'ignored') {
+        const stored = await store.read(binding.hotelId, outcome.reservationId);
+        if (!stored?.external || stored.external.revisionId < revision.id) throw new Error('Inbound read-back failed');
+      }
+      await client.acknowledge(token, revision.id);
+      result.acknowledged++;
+      result.cursor = cursor = await store.advanceCursor(binding, revision.id);
+    }
+    if (page.next_cursor > cursor) result.cursor = cursor = await store.advanceCursor(binding, page.next_cursor);
+    if (page.booking_revisions.length < limit) return result;
+  }
+  result.more = true;
+  return result;
 }
 
 export function supabaseInboundStore(admin: SupabaseClient, atomicIntegrationId?: string): InboundStore {
   return {
-    async apply(hotelId, guest, reservation, expectedVersion) {
-      if (!atomicIntegrationId) throw new Error('Atomic inbound integration is not configured');
-      const { data, error } = await admin.rpc('suite_apply_api_reservation', { _integration: atomicIntegrationId, _expected_version: expectedVersion, _guest: guest as unknown as Json, _reservation: reservation as unknown as Json });
+    async apply(binding, guest, reservation, expectedVersion) {
+      const payload = { _expected_version: expectedVersion, _guest: guest as unknown as Json, _reservation: reservation as unknown as Json };
+      if (binding.provider === 'suite' && !atomicIntegrationId) throw new Error('Atomic inbound integration is not configured');
+      const { data, error } = binding.provider === 'suite'
+        ? await admin.rpc('suite_apply_api_reservation', { _integration: atomicIntegrationId, ...payload })
+        : await admin.rpc('suite_apply_provider_reservation', { _hotel: binding.hotelId, _organization: binding.organizationId, _provider: binding.provider, _environment: binding.environment, _property: binding.propertyId, ...payload });
       if (error) {
         if (error.code === '23P01' || /overlap/i.test(error.message)) return 'overlap';
         throw new Error('atomic reservation write failed');
@@ -128,22 +161,15 @@ export function supabaseInboundStore(admin: SupabaseClient, atomicIntegrationId?
         version: res.data.find(r => r.id === reservationId)?.version ?? null,
       };
     },
-    async saveGuest(hotelId, guest) {
-      const { error } = await admin.from('hotel_guests').upsert({ hotel_id: hotelId, id: guest.id, data: guest as unknown as Json }, { onConflict: 'hotel_id,id' });
-      if (error) throw new Error('guest write failed');
+    async cursor(binding) {
+      const { data, error } = await admin.from('suite_provider_cursors').select('hotel_id,last_revision').eq('provider', binding.provider).eq('environment', binding.environment).eq('property_id', binding.propertyId).maybeSingle();
+      if (error || (data && data.hotel_id !== binding.hotelId)) throw new Error('feed cursor read failed');
+      return data ? Number(data.last_revision) : 0;
     },
-    async saveReservation(hotelId, r, expectedVersion) {
-      const row = { data: r as unknown as Json }; // guest_id is generated from data.guestId
-      const result = expectedVersion === null
-        ? await admin.from('hotel_reservations').insert({ hotel_id: hotelId, id: r.id, ...row }).select('id')
-        : await admin.from('hotel_reservations').update(row).eq('hotel_id', hotelId).eq('id', r.id).eq('version', expectedVersion).select('id');
-      if (result.error) {
-        if (result.error.code === '23P01' || /overlaps/i.test(result.error.message)) throw new Overlap();
-        if (result.error.code === '23505') return false; // concurrent insert of the same booking
-        console.error('[inbound] reservation write failed', result.error.code, result.error.message);
-        throw new Error('reservation write failed');
-      }
-      return result.data.length === 1;
+    async advanceCursor(binding, revisionId) {
+      const { data, error } = await admin.rpc('suite_advance_provider_cursor', { _hotel: binding.hotelId, _organization: binding.organizationId, _provider: binding.provider, _environment: binding.environment, _property: binding.propertyId, _revision: revisionId });
+      if (error || typeof data !== 'number') throw new Error('feed cursor write failed');
+      return data;
     },
     async read(hotelId, reservationId) {
       const { data, error } = await admin.from('hotel_reservations').select('data').eq('hotel_id', hotelId).eq('id', reservationId).maybeSingle();
@@ -180,7 +206,7 @@ export interface WebhookDeps {
   store: InboundStore;
   now(): Date;
   /** Official doorbell semantics for staging: read the feed (needs credentials). Undefined = not configured. */
-  pullFeed?: ((binding: InboundBinding) => Promise<number>) | undefined;
+  pullFeed?: ((binding: InboundBinding) => Promise<FeedPull>) | undefined;
 }
 export interface WebhookResult { status: number; body: Record<string, unknown> }
 
@@ -211,8 +237,9 @@ export async function handleQuendooWebhook(raw: string, headers: Headers, deps: 
   }
   // Staging/production: the webhook is a doorbell; the feed is the truth.
   if (!deps.pullFeed) return { status: 503, body: { error: 'feed_not_configured' } };
-  const processed = await deps.pullFeed(binding);
-  return { status: 200, body: { ok: true, processed } };
+  // Doorbell only: a late, repeated or lost notification changes nothing; the durable cursor decides what is read.
+  const pull = await deps.pullFeed(binding);
+  return { status: 200, body: { ok: pull.blocked === null, processed: pull.processed, acknowledged: pull.acknowledged, pending: pull.blocked?.revisionId ?? null, more: pull.more } };
 }
 
 const stagingSchema = z.array(inboundBinding.refine(b => b.environment === 'staging')).max(500);
@@ -240,17 +267,7 @@ export async function webhookDeps(env: Record<string, string | undefined>, admin
       if (!creds || typeof creds !== 'object') throw new Error('credentials missing');
       const client = new QuendooClient('staging');
       const token = await client.token(creds as Record<string, string>);
-      const page = await client.feed(token, binding.propertyId, { since: 0, limit: 50 });
-      const writer = revisionWriter(store, binding);
-      const scope = { organizationId: binding.organizationId, hotelId: binding.hotelId, connectionId: binding.propertyId, propertyId: binding.propertyId };
-      let acknowledged = 0;
-      for (const revision of page.booking_revisions as QuendooRevision[]) {
-        await writer.apply(scope, revision);
-        if (!await writer.committed(scope, revision)) break;
-        await client.acknowledge(token, revision.id); // ACK only after durable read-back
-        acknowledged++;
-      }
-      return acknowledged;
+      return pullBookingFeed(store, binding, client, token);
     } : undefined,
   };
 }

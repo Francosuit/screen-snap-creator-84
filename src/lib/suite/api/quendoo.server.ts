@@ -120,6 +120,8 @@ export interface QuendooRevisionWriter {
   apply(binding: Readonly<QuendooBinding>, revision: QuendooRevision): Promise<void>;
   /** Separate durable read-back of applied OR safely superseded revision before ACK. */
   committed(binding: Readonly<QuendooBinding>, revision: QuendooRevision): Promise<boolean>;
+  /** Durable, monotonic feed position for this binding. Called only after persist + read-back + ACK. */
+  checkpoint(binding: Readonly<QuendooBinding>, revisionId: number): Promise<void>;
 }
 
 /** Construct only from an authorized backend connection, NEVER a client-supplied property binding.
@@ -147,8 +149,10 @@ export function createQuendooAdapter(binding: QuendooBinding, writer: QuendooRev
           await writer.apply(scope, revision);
           if (!await writer.committed(scope, revision)) throw new ProviderFailure('unavailable', false);
           await client.acknowledge(token, revision.id);
+          await writer.checkpoint(scope, revision.id);
         }
-        // No persisted cursor is advanced here. Poll since=0 until a scoped durable cursor exists.
+        // The whole page is durable: skip the already-read range next time. The caller passes the stored position as `since`.
+        if (page.next_cursor > 0) await writer.checkpoint(scope, page.next_cursor);
       } else if (request.operation === 'availability.push' || request.operation === 'rates.push' || request.operation === 'restrictions.push') {
         await client.inventory(token, scope.propertyId, request.operation, request.payload);
       } else throw new ProviderFailure('invalid_data', false);

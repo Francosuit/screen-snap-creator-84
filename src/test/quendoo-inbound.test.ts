@@ -23,16 +23,19 @@ function memoryStore() {
   const reservations = new Map<string, { data: ExternalReservation; version: number }>();
   const guests = new Map<string, Guest>();
   const log: InboundOutcome[] = [];
+  let cursor = 0;
   const store: InboundStore = {
     async hotel(id) { return id === binding.hotelId ? { id, organizationId: binding.organizationId, timezone: 'Europe/Madrid' } : null; },
     async load(_h, rid, gid) { return { reservations: [...reservations.values()].map(r => r.data), rooms, guest: guests.get(gid) ?? null, version: reservations.get(rid)?.version ?? null }; },
-    async saveGuest(_h, g) { guests.set(g.id, g); },
-    async saveReservation(_h, r, expected) {
+    async apply(_b, g, r, expected) {
       const cur = reservations.get(r.id);
-      if ((cur?.version ?? null) !== expected) return false;
+      if ((cur?.version ?? null) !== expected) return 'conflict';
+      guests.set(g.id, g);
       reservations.set(r.id, { data: structuredClone(r), version: (cur?.version ?? 0) + 1 });
-      return true;
+      return 'applied';
     },
+    async cursor() { return cursor; },
+    async advanceCursor(_b, revisionId) { cursor = Math.max(cursor, revisionId); return cursor; },
     async read(_h, id) { return reservations.get(id)?.data ?? null; },
     async log(_h, _b, o) { log.push(o); },
   };

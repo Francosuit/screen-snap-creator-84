@@ -18,7 +18,7 @@ function fixture() {
   const http = vi.fn<typeof fetch>(async input => String(input).includes('/ack')
     ? Response.json({ status: 'ok', data: [] })
     : Response.json({ status: 'ok', data: { booking_revisions: [revision], next_cursor: 12 } }));
-  const writer: QuendooRevisionWriter = { apply: vi.fn(async () => {}), committed: vi.fn(async () => true) };
+  const writer: QuendooRevisionWriter = { apply: vi.fn(async () => {}), committed: vi.fn(async () => true), checkpoint: vi.fn(async () => {}) };
   const client = new QuendooClient('staging', http);
   const adapter = createQuendooAdapter(scope, writer, client, () => new Date('2026-11-28T08:00:00Z'));
   return { http, writer, client, adapter };

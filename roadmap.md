@@ -1,5 +1,22 @@
 # Roadmap
 
+## Suite OS 1.0 — plan maestro adoptado (09/12/2026)
+Referencia central: «SUITE OS 1.0 — Plan maestro de desarrollo, auditoría y lanzamiento comercial» (v1.0, 8 dic 2026). Orden: consolidar → motor de integraciones → Quendoo → núcleo PMS → permisos → planes → cobros → automatizaciones → Revenue → seguridad → pruebas → lanzamiento.
+
+### Fase 0 / Tarea 01 — Consolidación — EN VALIDACIÓN
+- [x] Versión de referencia: commit `3461c9f` + migraciones 0018/0019 de este turno; árbol limpio antes de empezar.
+- [x] Inventario real: 16 pantallas, 39 archivos de pruebas, 20 migraciones aplicadas (0000–0019), 22+3 tablas. El ZIP del 3 dic (16 migraciones, 35 pruebas) es anterior: le faltan 0016–0019 y el trabajo del 4–9 dic.
+- [x] Suite completa: 306 pasadas, 23 omitidas (bases locales), 0 fallos; tipos sin errores.
+- [ ] Comparación archivo a archivo con el ZIP: BLOQUEADA, el ZIP no está disponible aquí.
+- [ ] Borrador pendiente sin aplicar: `docs/suite-subscriptions-phase2.draft.sql` (incompleto, Fase 3 del plan).
+
+### Fase 2.2 — Quendoo: persistencia — IMPLEMENTADO, EN VALIDACIÓN
+- [x] Autorizada y aplicada el 09/12/2026 la migración `0018_provider_inbound_atomic` (3 tablas, 2 funciones solo servidor) y `0019_provider_inbound_tighten_grants` (retira permisos por defecto de esas 3 tablas). Sin filas creadas; 3 hoteles, 41 reservas y 43 huéspedes sin cambios.
+- [x] Pruebas aisladas en PostgreSQL local desechable con el SQL real de 0018+0019: 5/5 (guardado atómico, marcha atrás, concurrencia sin sobreventa, aislamiento entre hoteles, cursor que solo avanza).
+- [ ] Pruebas siempre activas del lector del feed (reanudación, bloqueo, paginación).
+- [ ] Lectura periódica del feed cuando el aviso no llega.
+- [ ] Prueba real en «Validación P0»: BLOQUEADA hasta tener credenciales, secreto de firma e ID de propiedad del sandbox de Quendoo. Quendoo NO está conectado.
+
 ## Prioridad — integraciones reales (07/12/2026)
 - [x] Franco confirma acceso a un entorno de pruebas de Quendoo y autoriza usar exclusivamente «Validación P0 — prueba de persistencia» para asociar la propiedad sandbox y crear reservas de prueba.
 - [x] Estado inicial de credenciales: no hay secretos Quendoo guardados ni conexión externa verificada; el formulario de credenciales se canceló y no se reintentó automáticamente.

@@ -13,7 +13,7 @@ if (connection) {
   if (!['localhost', '127.0.0.1', '[::1]'].includes(url.hostname) || url.pathname !== '/suite_provider_test') throw new Error('Provider tests require the disposable LOCAL suite_provider_test database');
 }
 const suite = connection ? describe : describe.skip;
-const migration = readFileSync('docs/provider-inbound.draft.sql', 'utf8');
+const migration = ['0018_provider_inbound_atomic', '0019_provider_inbound_tighten_grants'].map(name => readFileSync(`drizzle/migrations/${name}.sql`, 'utf8')).join('\n');
 
 const ORG_A = '00000000-0000-4000-8000-0000000000a1', ORG_B = '00000000-0000-4000-8000-0000000000b1';
 const HOTEL_A = '00000000-0000-4000-8000-0000000000a2', HOTEL_B = '00000000-0000-4000-8000-0000000000b2';

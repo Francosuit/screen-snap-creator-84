@@ -127,6 +127,20 @@
       "when": 1796372342060,
       "tag": "0017_index_subscription_catalog_reference",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1796824696692,
+      "tag": "0018_provider_inbound_atomic",
+      "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1796824743660,
+      "tag": "0019_provider_inbound_tighten_grants",
+      "breakpoints": true
     }
   ]
 }

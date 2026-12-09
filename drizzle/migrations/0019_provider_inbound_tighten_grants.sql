@@ -1,0 +1,2 @@
+REVOKE ALL ON public.suite_provider_bookings, public.suite_provider_revisions, public.suite_provider_cursors FROM PUBLIC, anon, authenticated;
+GRANT SELECT ON public.suite_provider_bookings, public.suite_provider_revisions, public.suite_provider_cursors TO authenticated;

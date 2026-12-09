@@ -850,6 +850,135 @@ export type Database = {
         }
         Relationships: []
       }
+      suite_provider_bookings: {
+        Row: {
+          booking_code: string
+          created_at: string
+          environment: string
+          hotel_id: string
+          property_id: string
+          provider: string
+          reservation_id: string
+          revision_id: number
+          revision_type: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          booking_code: string
+          created_at?: string
+          environment: string
+          hotel_id: string
+          property_id: string
+          provider: string
+          reservation_id: string
+          revision_id: number
+          revision_type: string
+          updated_at?: string
+        }
+        Update: {
+          booking_code?: string
+          created_at?: string
+          environment?: string
+          hotel_id?: string
+          property_id?: string
+          provider?: string
+          reservation_id?: string
+          revision_id?: number
+          revision_type?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "suite_provider_bookings_hotel_id_fkey"
+            columns: ["hotel_id"]
+            isOneToOne: false
+            referencedRelation: "hotels"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      suite_provider_cursors: {
+        Row: {
+          environment: string
+          hotel_id: string
+          last_revision: number
+          property_id: string
+          provider: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          environment: string
+          hotel_id: string
+          last_revision?: number
+          property_id: string
+          provider: string
+          updated_at?: string
+        }
+        Update: {
+          environment?: string
+          hotel_id?: string
+          last_revision?: number
+          property_id?: string
+          provider?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "suite_provider_cursors_hotel_id_fkey"
+            columns: ["hotel_id"]
+            isOneToOne: false
+            referencedRelation: "hotels"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      suite_provider_revisions: {
+        Row: {
+          booking_code: string
+          environment: string
+          hotel_id: string
+          processed_at: string
+          property_id: string
+          provider: string
+          reservation_id: string
+          revision_id: number
+          revision_type: string
+        }
+        ComputedFields: never
+        Insert: {
+          booking_code: string
+          environment: string
+          hotel_id: string
+          processed_at?: string
+          property_id: string
+          provider: string
+          reservation_id: string
+          revision_id: number
+          revision_type: string
+        }
+        Update: {
+          booking_code?: string
+          environment?: string
+          hotel_id?: string
+          processed_at?: string
+          property_id?: string
+          provider?: string
+          reservation_id?: string
+          revision_id?: number
+          revision_type?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "suite_provider_revisions_hotel_id_fkey"
+            columns: ["hotel_id"]
+            isOneToOne: false
+            referencedRelation: "hotels"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       suite_subscription_events: {
         Row: {
           actor: string | null
@@ -960,6 +1089,17 @@ export type Database = {
         Returns: boolean
       }
       suite_accept_invite: { Args: { _token: string }; Returns: Json }
+      suite_advance_provider_cursor: {
+        Args: {
+          _environment: string
+          _hotel: string
+          _organization: string
+          _property: string
+          _provider: string
+          _revision: number
+        }
+        Returns: number
+      }
       suite_api_claim_event: {
         Args: {
           _event_id: string
@@ -997,6 +1137,19 @@ export type Database = {
       suite_apply_operations: {
         Args: { _changes: Json; _hotel: string }
         Returns: undefined
+      }
+      suite_apply_provider_reservation: {
+        Args: {
+          _environment: string
+          _expected_version: number
+          _guest: Json
+          _hotel: string
+          _organization: string
+          _property: string
+          _provider: string
+          _reservation: Json
+        }
+        Returns: Json
       }
       suite_can_access: {
         Args: { _hotel: string; _module: string }

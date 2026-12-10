@@ -3,18 +3,18 @@ import type { Channel, Guest, Reservation, Room } from '../data';
 import { availableRooms } from '../reservations';
 import { isCalendarDate, ymdToOffset } from '../clock';
 import { reservationCalendar } from '../temporal';
-import { qcId, qcRevision } from './quendoo-contracts';
-import type { QuendooRevision } from './quendoo-contracts';
+import { CHANNEL_NAMES, channelRevision, externalCode, inboundProvider } from './distribution';
+import type { ChannelRevision, InboundProvider } from './distribution';
 
 /**
- * Inbound booking processing for Quendoo revisions (official BookingRevision shape,
- * payload = PMS v1 `Booking/getBookings` booking). Pure: no I/O, no clock reads.
+ * Inbound booking processing for canonical channel revisions (distribution.ts), whatever
+ * channel or own-API integration they come from. Pure: no I/O, no clock reads.
  * The PMS remains the source of truth; this only plans a write through existing rules.
  */
 
 export const inboundBinding = z.object({
-  hotelId: z.string().uuid(), organizationId: z.string().uuid(), propertyId: qcId,
-  provider: z.enum(['quendoo', 'suite']).default('quendoo'),
+  hotelId: z.string().uuid(), organizationId: z.string().uuid(), propertyId: externalCode,
+  provider: inboundProvider,
   integrationId: z.string().uuid().optional(),
   environment: z.enum(['test', 'staging', 'production']),
   /** Provider room code (ext_room_id or room_id) → Suite room type (hotel_rooms.type). */
@@ -25,8 +25,8 @@ export const inboundBinding = z.object({
 export type InboundBinding = z.infer<typeof inboundBinding>;
 
 export interface ExternalRef {
-  provider: 'quendoo' | 'suite'; environment: InboundBinding['environment']; propertyId: string; bookingCode: string;
-  integrationId?: string; revisionId: number; revisionType: QuendooRevision['revision_type']; otaCode: string | null; roomCode: string; receivedAt: string;
+  provider: InboundProvider; environment: InboundBinding['environment']; propertyId: string; bookingCode: string;
+  integrationId?: string; revisionId: number; revisionType: ChannelRevision['revision_type']; otaCode: string | null; roomCode: string; receivedAt: string;
 }
 export type ExternalReservation = Reservation & { external?: ExternalRef };
 
@@ -36,7 +36,7 @@ const item = z.object({
   num_adults: num.optional(), adults: num.optional(), num_children: num.optional(), children: num.optional(),
   amount: num.optional(), price: num.optional(),
 }).passthrough();
-export const qcBooking = z.object({
+export const channelBooking = z.object({
   status: z.string().optional(), checkin_date: z.string(), checkout_date: z.string(),
   total_amount: num.optional(), total_price: z.object({ amount: num, currency: z.string() }).optional(), currency: z.string().optional(),
   num_adults: num.optional(), num_children: num.optional(),
@@ -63,14 +63,16 @@ export interface PlanContext {
 
 const safe = (code: string) => code.replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 64);
 /** Deterministic hotel-scoped ids: the same external booking can only ever be one PMS row. */
-export const externalIds = (bookingCode: string, provider: 'quendoo' | 'suite' = 'quendoo') => provider === 'suite'
+export const externalIds = (bookingCode: string, provider: InboundProvider) => provider === 'suite'
   ? { reservationId: `A-${safe(bookingCode)}`, guestId: `ga-${safe(bookingCode)}` }
-  : { reservationId: `Q-${safe(bookingCode)}`, guestId: `gq-${safe(bookingCode)}` };
-const channelOf = (ota: string | null | undefined): Channel => ota === 'BDC' ? 'Booking.com' : ota === 'EXP' ? 'Expedia' : ota === 'ABB' || ota === 'AIR' ? 'Airbnb' : 'Web directa';
+  // The channel is part of the id: the same code on two channels is two bookings.
+  : { reservationId: `C-${provider}-${safe(bookingCode)}`, guestId: `gc-${provider}-${safe(bookingCode)}` };
+const channelOf = (provider: InboundProvider, ota: string | null | undefined): Channel => provider !== 'suite' ? CHANNEL_NAMES[provider]
+  : ota === 'BDC' ? 'Booking.com' : ota === 'EXP' ? 'Expedia' : ota === 'ABB' || ota === 'AIR' ? 'Airbnb' : 'Web directa';
 const text = (v: string | undefined, max: number) => (v ?? '').trim().slice(0, max);
 
 export function planRevision(input: unknown, binding: InboundBinding, ctx: PlanContext): Plan {
-  const parsedRevision = qcRevision.safeParse(input);
+  const parsedRevision = channelRevision.safeParse(input);
   const fallbackId = externalIds(typeof (input as { booking_code?: unknown })?.booking_code === 'string' ? (input as { booking_code: string }).booking_code : 'desconocida', binding.provider).reservationId;
   if (!parsedRevision.success) return { kind: 'rejected', reason: 'invalid_payload', reservationId: fallbackId };
   const revision = parsedRevision.data;
@@ -81,7 +83,7 @@ export function planRevision(input: unknown, binding: InboundBinding, ctx: PlanC
   const existing = ctx.reservations.find(r => r.id === reservationId);
   if (existing?.external && binding.provider === 'suite' && existing.external.integrationId !== binding.integrationId) return reject('property_mismatch');
   if (existing?.external && existing.external.revisionId >= revision.id) return { kind: 'duplicate', reservationId };
-  const parsed = qcBooking.safeParse(revision.payload);
+  const parsed = channelBooking.safeParse(revision.payload);
   if (!parsed.success) return reject('invalid_payload');
   const b = parsed.data;
   const status = (b.status ?? '').toUpperCase();
@@ -138,15 +140,16 @@ export function planRevision(input: unknown, binding: InboundBinding, ctx: PlanC
   const keepDates = cancelled || noShow;
   const base = existing ?? null;
   const dates = keepDates && base ? { inDay: base.inDay, outDay: base.outDay } : { inDay, outDay };
-  const source = binding.provider === 'suite' ? 'API Suite Hotel OS' : 'API Quendoo';
+  const actor = binding.provider === 'suite' ? 'API Suite' : CHANNEL_NAMES[binding.provider];
+  const source = binding.provider === 'suite' ? 'API Suite Hotel OS' : `canal ${actor}`;
   const labels: Record<InboundAction, string> = { created: `Reserva recibida por ${source}`, modified: `Modificación recibida por ${source}`, cancelled: `Cancelación recibida por ${source}`, no_show: `No-show recibido por ${source}` };
   const reservation: ExternalReservation = {
     id: reservationId, guestId, room, ...dates, eta: base?.eta ?? '—', pax: keepDates && base ? base.pax : pax,
-    channel: channelOf(b.bs_ota_code), amount: keepDates && base ? base.amount : amount,
+    channel: channelOf(binding.provider, b.bs_ota_code), amount: keepDates && base ? base.amount : amount,
     status: cancelled ? 'cancelled' : noShow ? 'noshow' : 'confirmed', stay: 'none',
     notes: text(b.additional_notes ?? base?.notes ?? '', 1000), createdDay,
     ...reservationCalendar(dates.inDay, dates.outDay, createdDay),
-    history: [...(base?.history ?? []), { at: ctx.time, day: ctx.today, actor: 'Quendoo', text: `${labels[action]} · rev ${revision.id} · ${revision.booking_code}${room ? ` · habitación ${room}` : ''}` }].slice(-50),
+    history: [...(base?.history ?? []), { at: ctx.time, day: ctx.today, actor, text: `${labels[action]} · rev ${revision.id} · ${revision.booking_code}${room ? ` · habitación ${room}` : ''}` }].slice(-50),
     external: { provider: binding.provider, environment: binding.environment, propertyId: binding.propertyId, bookingCode: revision.booking_code, ...(binding.integrationId ? { integrationId: binding.integrationId } : {}), revisionId: revision.id, revisionType: revision.revision_type, otaCode: b.bs_ota_code ?? null, roomCode, receivedAt: ctx.nowIso },
   };
   return { kind: 'apply', action, reservation, guest };

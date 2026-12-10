@@ -24,7 +24,6 @@ import { Route as MundoRouteImport } from './routes/mundo'
 import { Route as PersonalRouteImport } from './routes/personal'
 import { Route as ReservasRouteImport } from './routes/reservas'
 import { Route as TareasRouteImport } from './routes/tareas'
-import { Route as ApiPublicQuendooWebhookRouteImport } from './routes/api/public/quendoo/webhook'
 import { Route as ApiPublicSuiteIntegrationIdAvailabilityRouteImport } from './routes/api/public/suite/$integrationId/availability'
 import { Route as ApiPublicSuiteIntegrationIdReservationsRouteImport } from './routes/api/public/suite/$integrationId/reservations'
 
@@ -103,11 +102,6 @@ const TareasRoute = TareasRouteImport.update({
   path: '/tareas',
   getParentRoute: () => rootRouteImport,
 } as any)
-const ApiPublicQuendooWebhookRoute = ApiPublicQuendooWebhookRouteImport.update({
-  id: '/api/public/quendoo/webhook',
-  path: '/api/public/quendoo/webhook',
-  getParentRoute: () => rootRouteImport,
-} as any)
 const ApiPublicSuiteIntegrationIdAvailabilityRoute =
   ApiPublicSuiteIntegrationIdAvailabilityRouteImport.update({
     id: '/api/public/suite/$integrationId/availability',
@@ -137,7 +131,6 @@ export interface FileRoutesByFullPath {
   '/personal': typeof PersonalRoute
   '/reservas': typeof ReservasRoute
   '/tareas': typeof TareasRoute
-  '/api/public/quendoo/webhook': typeof ApiPublicQuendooWebhookRoute
   '/api/public/suite/$integrationId/availability': typeof ApiPublicSuiteIntegrationIdAvailabilityRoute
   '/api/public/suite/$integrationId/reservations': typeof ApiPublicSuiteIntegrationIdReservationsRoute
 }
@@ -157,7 +150,6 @@ export interface FileRoutesByTo {
   '/personal': typeof PersonalRoute
   '/reservas': typeof ReservasRoute
   '/tareas': typeof TareasRoute
-  '/api/public/quendoo/webhook': typeof ApiPublicQuendooWebhookRoute
   '/api/public/suite/$integrationId/availability': typeof ApiPublicSuiteIntegrationIdAvailabilityRoute
   '/api/public/suite/$integrationId/reservations': typeof ApiPublicSuiteIntegrationIdReservationsRoute
 }
@@ -178,7 +170,6 @@ export interface FileRoutesById {
   '/personal': typeof PersonalRoute
   '/reservas': typeof ReservasRoute
   '/tareas': typeof TareasRoute
-  '/api/public/quendoo/webhook': typeof ApiPublicQuendooWebhookRoute
   '/api/public/suite/$integrationId/availability': typeof ApiPublicSuiteIntegrationIdAvailabilityRoute
   '/api/public/suite/$integrationId/reservations': typeof ApiPublicSuiteIntegrationIdReservationsRoute
 }
@@ -200,7 +191,6 @@ export interface FileRouteTypes {
     | '/personal'
     | '/reservas'
     | '/tareas'
-    | '/api/public/quendoo/webhook'
     | '/api/public/suite/$integrationId/availability'
     | '/api/public/suite/$integrationId/reservations'
   fileRoutesByTo: FileRoutesByTo
@@ -220,7 +210,6 @@ export interface FileRouteTypes {
     | '/personal'
     | '/reservas'
     | '/tareas'
-    | '/api/public/quendoo/webhook'
     | '/api/public/suite/$integrationId/availability'
     | '/api/public/suite/$integrationId/reservations'
   id:
@@ -240,7 +229,6 @@ export interface FileRouteTypes {
     | '/personal'
     | '/reservas'
     | '/tareas'
-    | '/api/public/quendoo/webhook'
     | '/api/public/suite/$integrationId/availability'
     | '/api/public/suite/$integrationId/reservations'
   fileRoutesById: FileRoutesById
@@ -261,7 +249,6 @@ export interface RootRouteChildren {
   PersonalRoute: typeof PersonalRoute
   ReservasRoute: typeof ReservasRoute
   TareasRoute: typeof TareasRoute
-  ApiPublicQuendooWebhookRoute: typeof ApiPublicQuendooWebhookRoute
   ApiPublicSuiteIntegrationIdAvailabilityRoute: typeof ApiPublicSuiteIntegrationIdAvailabilityRoute
   ApiPublicSuiteIntegrationIdReservationsRoute: typeof ApiPublicSuiteIntegrationIdReservationsRoute
 }
@@ -373,13 +360,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof TareasRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/api/public/quendoo/webhook': {
-      id: '/api/public/quendoo/webhook'
-      path: '/api/public/quendoo/webhook'
-      fullPath: '/api/public/quendoo/webhook'
-      preLoaderRoute: typeof ApiPublicQuendooWebhookRouteImport
-      parentRoute: typeof rootRouteImport
-    }
     '/api/public/suite/$integrationId/availability': {
       id: '/api/public/suite/$integrationId/availability'
       path: '/api/public/suite/$integrationId/availability'
@@ -413,7 +393,6 @@ const rootRouteChildren: RootRouteChildren = {
   PersonalRoute: PersonalRoute,
   ReservasRoute: ReservasRoute,
   TareasRoute: TareasRoute,
-  ApiPublicQuendooWebhookRoute: ApiPublicQuendooWebhookRoute,
   ApiPublicSuiteIntegrationIdAvailabilityRoute:
     ApiPublicSuiteIntegrationIdAvailabilityRoute,
   ApiPublicSuiteIntegrationIdReservationsRoute:

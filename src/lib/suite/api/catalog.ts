@@ -8,57 +8,17 @@ export interface ProviderCatalogEntry {
   access: string;
   status: "available_to_integrate" | "access_required" | "not_connected";
 }
-/** Extensible catalogue only. A catalogue entry is never evidence of a connection. */
+/** Sales channels live in the Channel Manager (distribution.ts), not here. Extensible catalogue only. A catalogue entry is never evidence of a connection. */
 export const providerCatalog: ProviderCatalogEntry[] = [
   {
-    id: "booking",
-    name: "Booking.com",
-    category: "Canales de venta",
-    description: "Reservas y distribución hotelera.",
-    direction: "bidirectional",
-    capabilities: ["Reservas", "Disponibilidad", "Tarifas"],
-    access: "Requiere autorización oficial de socio.",
-    status: "access_required",
-  },
-  {
-    id: "expedia",
-    name: "Expedia",
-    category: "Canales de venta",
-    description: "Conectividad con la distribución de Expedia.",
-    direction: "bidirectional",
-    capabilities: ["Reservas", "Disponibilidad"],
-    access: "Requiere acceso oficial y credenciales del hotel.",
-    status: "access_required",
-  },
-  {
-    id: "airbnb",
-    name: "Airbnb",
-    category: "Canales de venta",
-    description: "Reservas y comunicación cuando la API lo permita.",
-    direction: "bidirectional",
-    capabilities: ["Reservas"],
-    access: "Requiere autorización de Airbnb.",
-    status: "access_required",
-  },
-  {
-    id: "channel-manager",
-    name: "Channel Managers",
-    category: "Distribución",
-    description: "Conexión con channel managers compatibles.",
-    direction: "bidirectional",
-    capabilities: ["Reservas", "Disponibilidad", "Tarifas", "Restricciones"],
-    access: "Depende del proveedor y de su API oficial.",
-    status: "available_to_integrate",
-  },
-  {
     id: "booking-engine",
-    name: "Motores de reservas",
-    category: "Distribución",
-    description: "Reservas desde el motor de la web del hotel.",
+    name: "Motor de reservas Suite OS",
+    category: "Distribución propia",
+    description: "Reservas directas desde la web del hotel, guardadas en el PMS.",
     direction: "inbound",
-    capabilities: ["Reservas", "Huéspedes"],
-    access: "Requiere documentación y credenciales del motor.",
-    status: "available_to_integrate",
+    capabilities: ["Reservas", "Disponibilidad", "Huéspedes"],
+    access: "Propio de Suite OS. Pendiente de construcción.",
+    status: "not_connected",
   },
   {
     id: "payments",

@@ -11,7 +11,7 @@ export type ChannelId = typeof CHANNELS[number];
 /** `suite` is the hotel's own Suite API integration; everything else is a direct sales channel. */
 export type InboundProvider = ChannelId | 'suite';
 export const inboundProvider = z.enum(['suite', ...CHANNELS]);
-export const CHANNEL_NAMES: Record<ChannelId, string> = { booking: 'Booking.com', expedia: 'Expedia', airbnb: 'Airbnb' };
+export const CHANNEL_NAMES = { booking: 'Booking.com', expedia: 'Expedia', airbnb: 'Airbnb' } as const satisfies Record<ChannelId, string>;
 export const isChannel = (value: unknown): value is ChannelId => typeof value === 'string' && (CHANNELS as readonly string[]).includes(value);
 
 export const externalCode = z.string().trim().min(1).max(191);

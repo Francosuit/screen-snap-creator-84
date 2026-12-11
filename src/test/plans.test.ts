@@ -5,7 +5,7 @@ import { planRowFixture } from "./plan-fixture";
 
 const catalog = parsePlanCatalog([
   planRowFixture,
-  { ...planRowFixture, key: "professional", max_hotels: 3, modules: ["hotel", "control"], integrations: ["quendoo"] },
+  { ...planRowFixture, key: "professional", max_hotels: 3, modules: ["hotel", "control"], integrations: ["booking"] },
   { ...planRowFixture, key: "enterprise", max_hotels: null, max_rooms: null, max_users: null },
 ]);
 
@@ -24,8 +24,8 @@ describe("plan entitlements", () => {
     expect(canCreate(starter, "rooms", u, catalog)).toEqual({ ok: false, reason: "limit_rooms" });
   });
   it("blocks integrations not included", () => {
-    expect(canEnableIntegration(starter, "quendoo", catalog)).toEqual({ ok: false, reason: "integration_not_included" });
-    expect(canEnableIntegration({ ...starter, planKey: "professional" }, "quendoo", catalog).ok).toBe(true);
+    expect(canEnableIntegration(starter, "booking", catalog)).toEqual({ ok: false, reason: "integration_not_included" });
+    expect(canEnableIntegration({ ...starter, planKey: "professional" }, "booking", catalog).ok).toBe(true);
   });
   it("suspension is read-only without blocking reads; reactivation restores", () => {
     const s = { ...starter, status: "suspended" as const };

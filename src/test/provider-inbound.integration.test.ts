@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import postgres from 'postgres';
 import { beforeAll, afterAll, describe, expect, it } from 'vitest';
 import { pullBookingFeed, receiveRevision } from '../lib/suite/api/inbound.server';
@@ -13,16 +13,16 @@ if (connection) {
   if (!['localhost', '127.0.0.1', '[::1]'].includes(url.hostname) || url.pathname !== '/suite_provider_test') throw new Error('Provider tests require the disposable LOCAL suite_provider_test database');
 }
 const suite = connection ? describe : describe.skip;
-const migration = ['0018_provider_inbound_atomic', '0019_provider_inbound_tighten_grants'].map(name => readFileSync(`drizzle/migrations/${name}.sql`, 'utf8')).join('\n');
+const migration = readdirSync('drizzle/migrations').filter(f => /^00(18|19|20)_.*\.sql$/.test(f)).sort().map(f => readFileSync(`drizzle/migrations/${f}`, 'utf8')).join('\n');
 
 const ORG_A = '00000000-0000-4000-8000-0000000000a1', ORG_B = '00000000-0000-4000-8000-0000000000b1';
 const HOTEL_A = '00000000-0000-4000-8000-0000000000a2', HOTEL_B = '00000000-0000-4000-8000-0000000000b2';
 const NOW = new Date('2026-11-28T10:00:00Z');
-const binding: InboundBinding = { hotelId: HOTEL_A, organizationId: ORG_A, propertyId: 'prop-a', provider: 'quendoo', environment: 'staging', roomTypes: { 'DBL-STD': 'Doble Estándar' } };
+const binding: InboundBinding = { hotelId: HOTEL_A, organizationId: ORG_A, propertyId: 'prop-a', provider: 'booking', environment: 'staging', roomTypes: { 'DBL-STD': 'Doble Estándar' } };
 const bindingB: InboundBinding = { ...binding, hotelId: HOTEL_B, organizationId: ORG_B };
 function rev(id: number, type: string, code = 'BK-1', over: Record<string, unknown> = {}) {
   return { id, booking_code: code, property_id: 'prop-a', revision_type: type, created_at: '2026-11-28T09:00:00Z',
-    payload: { status: type === 'cancelled' ? 'CANCELLED' : 'CREATED', checkin_date: '2026-12-01', checkout_date: '2026-12-03', total_amount: 240, currency: 'EUR', bs_ota_code: 'QCN', client: { name: 'Ana Test', email: 'a@t.invalid' }, booking_items: [{ room_id: 1, ext_room_id: 'DBL-STD', num_adults: 2 }], ...over } };
+    payload: { status: type === 'cancelled' ? 'CANCELLED' : 'CREATED', checkin_date: '2026-12-01', checkout_date: '2026-12-03', total_amount: 240, currency: 'EUR', bs_ota_code: 'BDC', client: { name: 'Ana Test', email: 'a@t.invalid' }, booking_items: [{ room_id: 1, ext_room_id: 'DBL-STD', num_adults: 2 }], ...over } };
 }
 
 // Faithful subset of the live schema the migration depends on (same guard trigger text as production).
@@ -104,19 +104,19 @@ suite('reservas externas: transacción única y cursor durable (PostgreSQL real,
     expect(await receiveRevision(s, binding, rev(12, 'cancelled'), NOW)).toMatchObject({ status: 'applied', action: 'cancelled' });
     expect(await snapshot()).toEqual({ guests: 1, reservations: 1, bookings: 1, revisions: 3 });
     const row = (await db`SELECT id, version, data FROM public.hotel_reservations`)[0]!;
-    expect(row['id']).toBe('Q-BK-1'); expect(Number(row['version'])).toBe(3);
+    expect(row['id']).toBe('C-booking-BK-1'); expect(Number(row['version'])).toBe(3);
     expect(row['data']).toMatchObject({ status: 'cancelled', checkOutDate: '2026-12-05', amount: 480 });
-    expect((await db`SELECT reservation_id, revision_id::int AS revision_id, hotel_id FROM public.suite_provider_bookings`)[0]).toMatchObject({ reservation_id: 'Q-BK-1', revision_id: 12, hotel_id: HOTEL_A });
+    expect((await db`SELECT reservation_id, revision_id::int AS revision_id, hotel_id FROM public.suite_provider_bookings`)[0]).toMatchObject({ reservation_id: 'C-booking-BK-1', revision_id: 12, hotel_id: HOTEL_A });
   });
 
   it('si falla la reserva no queda el huésped; si falla el último paso no queda nada', async () => {
     await reset();
-    const guest = { id: 'gq-BK-2', name: 'Ana Test' };
-    const reservation = (room: string, revisionId: number) => ({ id: 'Q-BK-2', guestId: 'gq-BK-2', room, inDay: 10, outDay: 12, pax: 2, amount: 240, status: 'confirmed', stay: 'none', external: { provider: 'quendoo', environment: 'staging', propertyId: 'prop-a', bookingCode: 'BK-2', revisionId, revisionType: 'created' } });
+    const guest = { id: 'gc-booking-BK-2', name: 'Ana Test' };
+    const reservation = (room: string, revisionId: number) => ({ id: 'C-booking-BK-2', guestId: 'gc-booking-BK-2', room, inDay: 10, outDay: 12, pax: 2, amount: 240, status: 'confirmed', stay: 'none', external: { provider: 'booking', environment: 'staging', propertyId: 'prop-a', bookingCode: 'BK-2', revisionId, revisionType: 'created' } });
     await expect(call(binding, null, guest, reservation('999', 20))).rejects.toThrow(/Room not found/);
     expect(await snapshot()).toEqual({ guests: 0, reservations: 0, bookings: 0, revisions: 0 });
     // The processed-revision ledger is the LAST write: make it collide and check the three earlier writes vanish.
-    await db`INSERT INTO public.suite_provider_revisions(provider,environment,property_id,revision_id,hotel_id,booking_code,reservation_id,revision_type) VALUES('quendoo','staging','prop-a',21,${HOTEL_A},'OTRA','Q-OTRA','created')`;
+    await db`INSERT INTO public.suite_provider_revisions(provider,environment,property_id,revision_id,hotel_id,booking_code,reservation_id,revision_type) VALUES('booking','staging','prop-a',21,${HOTEL_A},'OTRA','C-booking-OTRA','created')`;
     await expect(call(binding, null, guest, reservation('101', 21))).rejects.toThrow(/duplicate key/);
     expect(await snapshot()).toEqual({ guests: 0, reservations: 0, bookings: 0, revisions: 1 });
   });
@@ -136,17 +136,21 @@ suite('reservas externas: transacción única y cursor durable (PostgreSQL real,
   it('aísla hoteles y organizaciones y solo el servidor puede escribir', async () => {
     await reset(); const s = store();
     await receiveRevision(s, binding, rev(40, 'created'), NOW);
-    const guest = { id: 'gq-BK-9', name: 'Otro' };
-    const reservation = { id: 'Q-BK-9', guestId: 'gq-BK-9', room: '101', inDay: 20, outDay: 22, pax: 1, amount: 1, status: 'confirmed', stay: 'none', external: { provider: 'quendoo', environment: 'staging', propertyId: 'prop-a', bookingCode: 'BK-9', revisionId: 41, revisionType: 'created' } };
+    const guest = { id: 'gc-booking-BK-9', name: 'Otro' };
+    const reservation = { id: 'C-booking-BK-9', guestId: 'gc-booking-BK-9', room: '101', inDay: 20, outDay: 22, pax: 1, amount: 1, status: 'confirmed', stay: 'none', external: { provider: 'booking', environment: 'staging', propertyId: 'prop-a', bookingCode: 'BK-9', revisionId: 41, revisionType: 'created' } };
     await expect(call(bindingB, null, guest, reservation)).rejects.toThrow(/another hotel/);                                   // property already feeds hotel A
     await expect(call({ ...binding, organizationId: ORG_B }, null, guest, reservation)).rejects.toThrow(/not authorized/);      // hotel does not belong to that organization
     await expect(call({ ...binding, provider: 'suite' }, null, guest, reservation)).rejects.toThrow(/not supported/);
+    // Only Suite's own direct channels are accepted: a retired intermediary or an unknown name never writes.
+    for (const provider of ['quendoo', 'channex']) await expect(call({ ...binding, provider: provider as never }, null, guest, reservation)).rejects.toThrow(/not supported/);
+    // The channel is part of the reservation id: another channel cannot reuse this channel's id.
+    await expect(call({ ...binding, provider: 'expedia', propertyId: 'prop-e' }, null, guest, { ...reservation, external: { ...reservation.external, provider: 'expedia', propertyId: 'prop-e' } })).rejects.toThrow(/scope/);
     await expect(call(binding, null, guest, { ...reservation, external: { ...reservation.external, propertyId: 'prop-b' } })).rejects.toThrow(/scope/);
-    await expect(db`SELECT public.suite_advance_provider_cursor(${HOTEL_B}, ${ORG_B}, 'quendoo', 'staging', 'prop-a', 5)`).rejects.toThrow(/another hotel/);
+    await expect(db`SELECT public.suite_advance_provider_cursor(${HOTEL_B}, ${ORG_B}, 'booking', 'staging', 'prop-a', 5)`).rejects.toThrow(/another hotel/);
     expect(await count('hotel_reservations')).toBe(1);
     for (const role of ['anon', 'authenticated']) {
-      await expect(db.begin(async sql => { await sql.unsafe(`SET LOCAL ROLE ${role}`); await sql`SELECT public.suite_advance_provider_cursor(${HOTEL_A}, ${ORG_A}, 'quendoo', 'staging', 'prop-a', 5)`; })).rejects.toThrow(/permission denied/);
-      await expect(db.begin(async sql => { await sql.unsafe(`SET LOCAL ROLE ${role}`); await sql`INSERT INTO public.suite_provider_cursors(provider,environment,property_id,hotel_id) VALUES('quendoo','staging','x',${HOTEL_A})`; })).rejects.toThrow(/permission denied/);
+      await expect(db.begin(async sql => { await sql.unsafe(`SET LOCAL ROLE ${role}`); await sql`SELECT public.suite_advance_provider_cursor(${HOTEL_A}, ${ORG_A}, 'booking', 'staging', 'prop-a', 5)`; })).rejects.toThrow(/permission denied/);
+      await expect(db.begin(async sql => { await sql.unsafe(`SET LOCAL ROLE ${role}`); await sql`INSERT INTO public.suite_provider_cursors(provider,environment,property_id,hotel_id) VALUES('booking','staging','x',${HOTEL_A})`; })).rejects.toThrow(/permission denied/);
     }
     const visible = (owner: string) => db.begin(async sql => { await sql.unsafe(`SET LOCAL ROLE authenticated; SET LOCAL request.jwt.claim.sub='${owner}'`); return (await sql`SELECT count(*)::int AS n FROM public.suite_provider_bookings`)[0]?.['n']; });
     expect(await visible(ORG_A)).toBe(1);

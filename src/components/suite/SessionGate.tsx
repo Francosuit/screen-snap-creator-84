@@ -4,7 +4,9 @@ import { useNavigate, useRouterState } from "@tanstack/react-router";
 import { useSuite } from "@/lib/suite/store";
 import { AppShell } from "@/components/suite/AppShell";
 
-const BARE = ["/login", "/crear-hotel", "/invitacion"];
+import { isRecoveryVisit } from "@/lib/suite/recovery";
+
+const BARE = ["/login", "/crear-hotel", "/invitacion", "/reset-password"];
 
 /** Sends visitors without a session to /login; login and builder render full-screen. */
 export function SessionGate({ children }: { children: ReactNode }) {
@@ -21,6 +23,8 @@ export function SessionGate({ children }: { children: ReactNode }) {
     const currentlyAllowed = gateAllows({ user, isDemo, demoOptIn: hasDemoAccess() });
     if (ready && demoOptIn !== null && !currentlyAllowed && !bare) navigate({ to: "/login" });
   }, [ready, user, isDemo, demoOptIn, bare, path, navigate]);
+  // A recovery email link must always end on the new-password form, wherever the link landed.
+  useEffect(() => { if (isRecoveryVisit() && path !== "/reset-password") navigate({ to: "/reset-password", replace: true }); }, [path, navigate]);
   if (bare) return <>{children}</>;
   if (!ready || !allowed) return <div className="min-h-screen bg-background" />;
   return <AppShell>{children}</AppShell>;

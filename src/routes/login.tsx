@@ -10,6 +10,9 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useSuite } from "@/lib/suite/store";
 import { enterDemo } from "@/lib/suite/demo-access";
+import { passwordProblem } from "@/lib/suite/password";
+import { authTimeout } from "@/lib/suite/auth-flow";
+import { supabase } from "@/integrations/supabase/client";
 
 export const Route = createFileRoute("/login")({
   head: () => ({
@@ -25,7 +28,7 @@ export const Route = createFileRoute("/login")({
   component: LoginPage,
 });
 
-type Mode = "home" | "login" | "signup" | "confirmation";
+type Mode = "home" | "login" | "signup" | "confirmation" | "forgot" | "forgot-sent";
 
 function Field({ label, value, onChange, type = "text", placeholder }: { label: string; value: string; onChange: (v: string) => void; type?: string; placeholder?: string }) {
   return (
@@ -76,7 +79,17 @@ function LoginPage() {
     if (result === "confirmation") { setMode("confirmation"); set("password") (""); }
     } finally { setBusy(false); }
   };
-  const step0 = f.email.includes("@") && f.password.length >= 4 && f.name.trim();
+  const doForgot = async () => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      // Same answer whether or not the address has an account, so nobody can probe which emails are registered.
+      await authTimeout(supabase.auth.resetPasswordForEmail(f.email.trim(), { redirectTo: `${window.location.origin}/reset-password` }));
+    } catch { /* same neutral answer */ }
+    finally { setBusy(false); setMode("forgot-sent"); }
+  };
+  const weak = passwordProblem(f.password);
+  const step0 = f.email.includes("@") && !weak && f.name.trim();
   const step1 = f.company.trim() && f.city.trim();
 
   return (
@@ -120,9 +133,26 @@ function LoginPage() {
               <Field label="Email" type="email" value={f.email} onChange={set("email")} />
               <Field label="Contraseña" type="password" value={f.password} onChange={set("password")} />
               <Button type="submit" className="w-full" disabled={busy || !ready}>{busy ? "Comprobando…" : "Entrar"}</Button>
+              <Button type="button" variant="link" className="w-full" onClick={() => setMode("forgot")}>He olvidado mi contraseña</Button>
               <Button type="button" variant="link" className="w-full" onClick={() => setMode("signup")}>¿No tienes cuenta? Créala</Button>
             </form>
           )}
+
+          {mode === "forgot" && (
+            <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); void doForgot(); }}>
+              <h2 className="text-2xl font-semibold">Recuperar acceso</h2>
+              <p className="text-sm text-muted-foreground">Escribe el correo de tu cuenta y te enviaremos un enlace para elegir una contraseña nueva.</p>
+              <Field label="Email" type="email" value={f.email} onChange={set("email")} />
+              <Button type="submit" className="w-full" disabled={busy || !f.email.includes("@")}>{busy ? "Enviando…" : "Enviar enlace"}</Button>
+              <Button type="button" variant="link" className="w-full" onClick={() => setMode("login")}>Volver a iniciar sesión</Button>
+            </form>
+          )}
+
+          {mode === "forgot-sent" && <div className="space-y-4" role="status">
+            <h2 className="text-2xl font-semibold">Revisa tu correo</h2>
+            <p className="text-muted-foreground">Si {f.email} tiene una cuenta en Suite, recibirá un enlace para elegir una contraseña nueva. Puede tardar unos minutos; mira también en correo no deseado.</p>
+            <Button className="w-full" onClick={() => setMode("login")}>Volver a iniciar sesión</Button>
+          </div>}
 
           {mode === "signup" && (
             <div className="space-y-4">
@@ -138,7 +168,7 @@ function LoginPage() {
                   <Field label="Cargo" value={f.position} onChange={set("position")} />
                   <Field label="Teléfono" value={f.phone} onChange={set("phone")} />
                   <div className="col-span-2"><Field label="Email" type="email" value={f.email} onChange={set("email")} /></div>
-                  <div className="col-span-2"><Field label="Contraseña (mín. 4)" type="password" value={f.password} onChange={set("password")} /></div>
+                  <div className="col-span-2"><Field label="Contraseña (mín. 8, con letras y números)" type="password" value={f.password} onChange={set("password")} />{f.password && weak && <p role="alert" className="mt-1 text-xs text-destructive">{weak}</p>}</div>
                 </div>
               ) : (
                 <div className="grid grid-cols-2 gap-3">

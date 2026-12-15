@@ -23,6 +23,7 @@ import { Route as MensajesRouteImport } from './routes/mensajes'
 import { Route as MundoRouteImport } from './routes/mundo'
 import { Route as PersonalRouteImport } from './routes/personal'
 import { Route as ReservasRouteImport } from './routes/reservas'
+import { Route as ResetPasswordRouteImport } from './routes/reset-password'
 import { Route as TareasRouteImport } from './routes/tareas'
 import { Route as ApiPublicSuiteIntegrationIdAvailabilityRouteImport } from './routes/api/public/suite/$integrationId/availability'
 import { Route as ApiPublicSuiteIntegrationIdReservationsRouteImport } from './routes/api/public/suite/$integrationId/reservations'
@@ -97,6 +98,11 @@ const ReservasRoute = ReservasRouteImport.update({
   path: '/reservas',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ResetPasswordRoute = ResetPasswordRouteImport.update({
+  id: '/reset-password',
+  path: '/reset-password',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const TareasRoute = TareasRouteImport.update({
   id: '/tareas',
   path: '/tareas',
@@ -130,6 +136,7 @@ export interface FileRoutesByFullPath {
   '/mundo': typeof MundoRoute
   '/personal': typeof PersonalRoute
   '/reservas': typeof ReservasRoute
+  '/reset-password': typeof ResetPasswordRoute
   '/tareas': typeof TareasRoute
   '/api/public/suite/$integrationId/availability': typeof ApiPublicSuiteIntegrationIdAvailabilityRoute
   '/api/public/suite/$integrationId/reservations': typeof ApiPublicSuiteIntegrationIdReservationsRoute
@@ -149,6 +156,7 @@ export interface FileRoutesByTo {
   '/mundo': typeof MundoRoute
   '/personal': typeof PersonalRoute
   '/reservas': typeof ReservasRoute
+  '/reset-password': typeof ResetPasswordRoute
   '/tareas': typeof TareasRoute
   '/api/public/suite/$integrationId/availability': typeof ApiPublicSuiteIntegrationIdAvailabilityRoute
   '/api/public/suite/$integrationId/reservations': typeof ApiPublicSuiteIntegrationIdReservationsRoute
@@ -169,6 +177,7 @@ export interface FileRoutesById {
   '/mundo': typeof MundoRoute
   '/personal': typeof PersonalRoute
   '/reservas': typeof ReservasRoute
+  '/reset-password': typeof ResetPasswordRoute
   '/tareas': typeof TareasRoute
   '/api/public/suite/$integrationId/availability': typeof ApiPublicSuiteIntegrationIdAvailabilityRoute
   '/api/public/suite/$integrationId/reservations': typeof ApiPublicSuiteIntegrationIdReservationsRoute
@@ -190,6 +199,7 @@ export interface FileRouteTypes {
     | '/mundo'
     | '/personal'
     | '/reservas'
+    | '/reset-password'
     | '/tareas'
     | '/api/public/suite/$integrationId/availability'
     | '/api/public/suite/$integrationId/reservations'
@@ -209,6 +219,7 @@ export interface FileRouteTypes {
     | '/mundo'
     | '/personal'
     | '/reservas'
+    | '/reset-password'
     | '/tareas'
     | '/api/public/suite/$integrationId/availability'
     | '/api/public/suite/$integrationId/reservations'
@@ -228,6 +239,7 @@ export interface FileRouteTypes {
     | '/mundo'
     | '/personal'
     | '/reservas'
+    | '/reset-password'
     | '/tareas'
     | '/api/public/suite/$integrationId/availability'
     | '/api/public/suite/$integrationId/reservations'
@@ -248,6 +260,7 @@ export interface RootRouteChildren {
   MundoRoute: typeof MundoRoute
   PersonalRoute: typeof PersonalRoute
   ReservasRoute: typeof ReservasRoute
+  ResetPasswordRoute: typeof ResetPasswordRoute
   TareasRoute: typeof TareasRoute
   ApiPublicSuiteIntegrationIdAvailabilityRoute: typeof ApiPublicSuiteIntegrationIdAvailabilityRoute
   ApiPublicSuiteIntegrationIdReservationsRoute: typeof ApiPublicSuiteIntegrationIdReservationsRoute
@@ -353,6 +366,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ReservasRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/reset-password': {
+      id: '/reset-password'
+      path: '/reset-password'
+      fullPath: '/reset-password'
+      preLoaderRoute: typeof ResetPasswordRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/tareas': {
       id: '/tareas'
       path: '/tareas'
@@ -392,6 +412,7 @@ const rootRouteChildren: RootRouteChildren = {
   MundoRoute: MundoRoute,
   PersonalRoute: PersonalRoute,
   ReservasRoute: ReservasRoute,
+  ResetPasswordRoute: ResetPasswordRoute,
   TareasRoute: TareasRoute,
   ApiPublicSuiteIntegrationIdAvailabilityRoute:
     ApiPublicSuiteIntegrationIdAvailabilityRoute,

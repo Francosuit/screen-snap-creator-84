@@ -163,4 +163,121 @@ suite("Launch flow through the real migrations and policies (isolated PostgreSQL
       if (!(error instanceof Error) || error.message !== "ROLLBACK_FIXTURE") throw error;
     } finally { await db.end(); }
   }, 60000);
+
+  it("keeps two organizations with several hotels apart under tampered ids, escalation attempts and deactivated staff", async () => {
+    if (!connection) throw new Error("Missing isolated launch test connection");
+    const db = postgres(connection, { max: 1, onnotice: () => {} });
+    const A = "00000000-0000-4000-a000-0000000000b1", B = "00000000-0000-4000-a000-0000000000b2";
+    const STAFF = "00000000-0000-4000-a000-0000000000b3", DIRECTOR = "00000000-0000-4000-a000-0000000000b4";
+    const STAFF_MAIL = "staff.a@example.invalid";
+    const n = async (sql: Sql, q: Promise<readonly Record<string, unknown>[]>) => Number((await q)[0]?.["n"]);
+    const world = (name: string, keys: string[]) => ({
+      hotels: keys.map((k) => ({ id: k, name: `${name} ${k}`, city: "Jaca", floors: [{ number: 1, name: "Planta 1" }] })), buildings: [{ plot: "p1" }],
+      data: Object.fromEntries(keys.map((k) => [k, { rooms: [{ number: "101", floor: 1, type: "Doble", rate: 100 }] }])),
+    });
+    try {
+      await db.begin(async (sql) => {
+        await admin(sql);
+        await sql`insert into auth.users(id,email,raw_user_meta_data) values
+          (${A},'a@example.invalid',${sql.json({ display_name: "Ana", company_name: "Org A" })}),
+          (${B},'b@example.invalid',${sql.json({ display_name: "Beto", company_name: "Org B" })})`;
+        // Both organizations use the SAME hotel key on purpose: keys never identify a hotel across companies.
+        await as(sql, A);
+        await sql`insert into public.company_worlds(owner_id,name,state) values (${A},'Org A',${sql.json(world("A", ["h1", "h2"]))})`;
+        await as(sql, B);
+        await sql`insert into public.company_worlds(owner_id,name,state) values (${B},'Org B',${sql.json(world("B", ["h1"]))})`;
+        await admin(sql);
+        const idOf = async (owner: string, key: string) => (await sql`select id from public.hotels where org_owner=${owner} and key=${key}`)[0]?.["id"] as string;
+        const a1 = await idOf(A, "h1"), a2 = await idOf(A, "h2"), b1 = await idOf(B, "h1");
+        expect(new Set([a1, a2, b1]).size).toBe(3);
+
+        // Each owner sees only their own hotels, rooms and world.
+        await as(sql, A);
+        expect(await n(sql, sql`select count(*)::int n from public.hotels`)).toBe(2);
+        expect(await n(sql, sql`select count(*)::int n from public.company_worlds`)).toBe(1);
+        await as(sql, B);
+        expect(await n(sql, sql`select count(*)::int n from public.hotels`)).toBe(1);
+        expect(await n(sql, sql`select count(*)::int n from public.hotel_rooms`)).toBe(1);
+
+        // Staff invited to ONE hotel of organization A; a director in the same hotel.
+        await as(sql, A);
+        const [inv] = await sql`insert into public.hotel_invites(hotel_id,email,role,full_name,position) values (${a1},${STAFF_MAIL},'reception','Staff A','Recepción') returning token`;
+        const token = inv?.["token"] as string;
+        await admin(sql);
+        await sql`insert into public.hotel_members(hotel_id,user_id,role) values (${a1},${DIRECTOR},'director')`;
+
+        // The other organization cannot read, use or forge anything of A.
+        await as(sql, B, "b@example.invalid");
+        for (const t of ["hotels", "hotel_rooms", "hotel_floors", "hotel_members", "hotel_invites", "audit_log", "hotel_reservations", "hotel_guests", "hotel_tasks", "suite_api_integrations"]) {
+          const col = t === "hotels" ? "id" : "hotel_id";
+          expect(await n(sql, sql`select count(*)::int n from public.${sql(t)} where ${sql(col)} in (${a1}, ${a2})`), t).toBe(0);
+        }
+        expect(await denied(sql, (s) => s`select public.suite_accept_invite(${token}::uuid)`)).not.toBe("allowed");
+        expect(await denied(sql, (s) => s`insert into public.hotel_invites(hotel_id,email,role,full_name,position) values (${a1},'b@example.invalid','director','Intruso','x')`)).toBe("42501");
+        expect(await denied(sql, (s) => s`insert into public.hotel_members(hotel_id,user_id,role) values (${a1},${B},'director')`)).toBe("42501");
+        expect(await denied(sql, (s) => s`insert into public.hotels(org_owner,key,name) values (${A},'forged','Falso')`)).toBe("42501");
+        expect(await denied(sql, (s) => s`select public.suite_edit_room(${a1}::uuid,'101',${s.json({ type: "Doble", rate: 1 })})`)).toBe("42501");
+        expect(await denied(sql, (s) => s`select public.suite_load_operations(${a2}::uuid)`)).toBe("42501");
+        expect(await denied(sql, (s) => apply(s, a1, [{ entity: "reservations", id: "R-x", before: null, after: booking("R-x", "g-x", "101", 1, 2) }]))).toBe("42501");
+        await sql`update public.hotels set name='Tomado' where id=${a1}`; // filtered by policy: touches no row
+        await sql`update public.hotel_rooms set rate=1 where hotel_id=${a1}`;
+        await sql`update public.company_worlds set name='Tomado' where owner_id=${A}`;
+        // Saving B's own world with A's key changes only B's hotel.
+        await sql`update public.company_worlds set state=${sql.json(world("B2", ["h1"]))} where owner_id=${B}`;
+        await admin(sql);
+        expect((await sql`select name from public.hotels where id=${a1}`)[0]?.["name"]).toBe("A h1");
+        expect((await sql`select name from public.hotels where id=${b1}`)[0]?.["name"]).toBe("B2 h1");
+        expect(Number((await sql`select rate from public.hotel_rooms where hotel_id=${a1}`)[0]?.["rate"])).toBe(100);
+        expect((await sql`select name from public.company_worlds where owner_id=${A}`)[0]?.["name"]).toBe("Org A");
+
+        // Ownership can never move, not even by the owner or a director.
+        await as(sql, A);
+        expect(await denied(sql, (s) => s`update public.hotels set org_owner=${B} where id=${a1}`)).toBe("42501");
+        await as(sql, DIRECTOR);
+        expect(await denied(sql, (s) => s`update public.hotels set org_owner=${DIRECTOR} where id=${a1}`)).toBe("42501");
+        // A director edits the hotel but does not manage people or invitations.
+        expect(await denied(sql, (s) => s`insert into public.hotel_invites(hotel_id,email,role,full_name,position) values (${a1},'x@example.invalid','reception','X','x')`)).toBe("42501");
+        expect(await denied(sql, (s) => s`insert into public.hotel_members(hotel_id,user_id,role) values (${a2},${DIRECTOR},'director')`)).toBe("42501");
+        expect(await n(sql, sql`select count(*)::int n from public.hotels`)).toBe(1); // only the assigned hotel
+
+        // Staff: only the assigned hotel, no self-promotion, no access to the sibling hotel.
+        await as(sql, STAFF, STAFF_MAIL);
+        await sql`select public.suite_accept_invite(${token}::uuid)`;
+        expect((await sql`select id from public.hotels`).map((r) => r["id"])).toEqual([a1]);
+        expect(await denied(sql, (s) => s`select public.suite_load_operations(${a2}::uuid)`)).toBe("42501");
+        await sql`update public.hotel_members set role='director', modules=null where user_id=${STAFF}`; // filtered: no row
+        expect(await denied(sql, (s) => s`insert into public.hotel_members(hotel_id,user_id,role) values (${a2},${STAFF},'reception')`)).toBe("42501");
+        expect(await denied(sql, (s) => s`insert into public.hotel_members(hotel_id,user_id,role) values (${a1},${STAFF},'owner') on conflict (hotel_id,user_id) do update set role='owner'`)).toBe("42501");
+        expect(await denied(sql, (s) => s`insert into public.user_roles(user_id,role) values (${STAFF},'owner')`)).toBe("42501");
+        expect(await denied(sql, (s) => s`select public.suite_edit_room(${a1}::uuid,'101',${s.json({ type: "Doble", rate: 1 })})`)).toBe("42501");
+        expect(await n(sql, sql`select count(*)::int n from public.hotel_invites`)).toBe(0);
+        expect(await n(sql, sql`select count(*)::int n from public.audit_log`)).toBe(0);
+        expect(await n(sql, sql`select count(*)::int n from public.hotel_members where user_id <> ${STAFF}`)).toBe(0);
+        await admin(sql);
+        expect((await sql`select role from public.hotel_members where user_id=${STAFF}`)[0]?.["role"]).toBe("reception");
+
+        // Plans and subscriptions are not writable by any organization.
+        await as(sql, A);
+        expect(await denied(sql, (s) => s`insert into public.suite_subscriptions(organization_id,plan_key,status) values (${A},'enterprise','active')`)).toBe("42501");
+        await denied(sql, (s) => s`update public.suite_plans set max_hotels=999`); // refused or filtered: either way nothing changes
+        await admin(sql);
+        expect(await n(sql, sql`select count(*)::int n from public.suite_plans where max_hotels=999`)).toBe(0);
+        expect(await n(sql, sql`select count(*)::int n from public.suite_subscriptions`)).toBe(0);
+        await as(sql, A);
+
+        // Deactivation cuts every read and write at once; history stays.
+        await sql`update public.hotel_members set active=false where hotel_id=${a1} and user_id=${STAFF}`;
+        await as(sql, STAFF, STAFF_MAIL);
+        expect(await n(sql, sql`select count(*)::int n from public.hotels`)).toBe(0);
+        expect(await n(sql, sql`select count(*)::int n from public.hotel_rooms`)).toBe(0);
+        expect(await denied(sql, (s) => s`select public.suite_load_operations(${a1}::uuid)`)).toBe("42501");
+        expect(await denied(sql, (s) => s`select public.suite_accept_invite(${token}::uuid)`)).not.toBe("allowed");
+
+        await admin(sql);
+        throw new Error("ROLLBACK_FIXTURE");
+      });
+    } catch (error) {
+      if (!(error instanceof Error) || error.message !== "ROLLBACK_FIXTURE") throw error;
+    } finally { await db.end(); }
+  }, 60000);
 });

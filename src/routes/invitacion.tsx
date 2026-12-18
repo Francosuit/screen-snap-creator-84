@@ -6,6 +6,7 @@ import { ROLE_LABELS, type HotelRole } from "@/lib/suite/cloud";
 import { rememberInvite, takeInvite } from "@/lib/suite/pending-invite";
 import { useSuite } from "@/lib/suite/store";
 import { authTimeout } from "@/lib/suite/auth-flow";
+import { planLimitMessage } from "@/lib/suite/plans";
 
 export const Route = createFileRoute("/invitacion")({
   validateSearch: (s: Record<string, unknown>) => ({ token: typeof s["token"] === "string" ? (s["token"] as string) : "" }),
@@ -56,7 +57,7 @@ function Invitacion() {
     setBusy(true); setErr("");
     try {
       const { error } = await authTimeout(supabase.rpc("suite_accept_invite", { _token: token }));
-      if (error) setErr(error.message); else { takeInvite(); window.location.assign("/"); }
+      if (error) setErr(planLimitMessage(error) ?? error.message); else { takeInvite(); window.location.assign("/"); }
     } catch (error) { setErr(error instanceof Error ? error.message : "Inténtalo de nuevo"); }
     finally { setBusy(false); }
   };

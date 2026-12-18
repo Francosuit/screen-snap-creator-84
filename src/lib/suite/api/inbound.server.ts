@@ -97,6 +97,18 @@ export async function pullBookingFeed(store: InboundStore, binding: InboundBindi
   return result;
 }
 
+/** Every reservation of the hotel, read in stable pages: occupancy checks must never miss a row
+ * because a single response was capped. Advances by the rows actually received. */
+async function allReservations(admin: SupabaseClient, hotelId: string): Promise<ExternalReservation[]> {
+  const rows: ExternalReservation[] = [];
+  for (;;) {
+    const { data, error } = await admin.from('hotel_reservations').select('id,data').eq('hotel_id', hotelId).order('id', { ascending: true }).range(rows.length, rows.length + 999);
+    if (error) throw new Error('inbound load failed');
+    if (!data.length) return rows;
+    for (const row of data) rows.push(row.data as unknown as ExternalReservation);
+  }
+}
+
 export function supabaseInboundStore(admin: SupabaseClient, atomicIntegrationId?: string): InboundStore {
   return {
     async apply(binding, guest, reservation, expectedVersion) {
@@ -118,19 +130,20 @@ export function supabaseInboundStore(admin: SupabaseClient, atomicIntegrationId?
       return data ? { id: data.id, organizationId: data.org_owner, timezone: resolveTimeZone(data.timezone) } : null;
     },
     async load(hotelId, reservationId, guestId) {
-      const [res, rooms, ops, guest] = await Promise.all([
-        admin.from('hotel_reservations').select('id,data,version').eq('hotel_id', hotelId).range(0, 4999),
+      const [reservations, version, rooms, ops, guest] = await Promise.all([
+        allReservations(admin, hotelId),
+        admin.from('hotel_reservations').select('version').eq('hotel_id', hotelId).eq('id', reservationId).maybeSingle(),
         admin.from('hotel_rooms').select('number,type,rate,capacity').eq('hotel_id', hotelId).eq('archived', false),
         admin.from('hotel_room_operations').select('id,data').eq('hotel_id', hotelId),
         admin.from('hotel_guests').select('data').eq('hotel_id', hotelId).eq('id', guestId).maybeSingle(),
       ]);
-      if (res.error || rooms.error || ops.error || guest.error) throw new Error('inbound load failed');
+      if (version.error || rooms.error || ops.error || guest.error) throw new Error('inbound load failed');
       const oos = new Set(ops.data.filter(o => (o.data as { oos?: unknown })?.oos === true).map(o => o.id));
       return {
-        reservations: res.data.map(r => r.data as unknown as ExternalReservation),
+        reservations,
         rooms: rooms.data.map(r => ({ number: r.number, type: r.type, rate: Number(r.rate), capacity: r.capacity ?? undefined, oos: oos.has(r.number) })),
         guest: (guest.data?.data as unknown as Guest | undefined) ?? null,
-        version: res.data.find(r => r.id === reservationId)?.version ?? null,
+        version: version.data ? Number(version.data.version) : null,
       };
     },
     async cursor(binding) {

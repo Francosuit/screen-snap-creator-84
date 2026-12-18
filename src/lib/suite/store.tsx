@@ -1,4 +1,5 @@
 import { visibleHotels, sameIdentity } from "./isolation";
+import { planLimitMessage } from "./plans";
 import { authTimeout, signupResult, type SignupResult } from "./auth-flow";
 export { visibleHotels } from "./isolation";
 import { effectiveNav } from "./staff-access";
@@ -248,7 +249,7 @@ function useSuiteState() {
         if (!sameIdentity(uid, currentUid.current) || remoteLoaded.current !== uid) return;
         const { error } = await supabase.from("company_worlds").upsert({ owner_id: uid, name: "Mi Isla", state }, { onConflict: "owner_id" });
         if (!sameIdentity(uid, currentUid.current) || !isLatest(seq, saveSeq.current)) return;
-        if (error) { setCloud("error"); toast.error("Error al guardar en la nube", { description: error.message }); return; }
+        if (error) { setCloud("error"); toast.error("Error al guardar en la nube", { description: planLimitMessage(error) ?? error.message }); return; }
         try {
           let fresh = await loadConfig();
           if (fresh && await persistHotelTimezones(hotels, fresh)) fresh = await loadConfig();

@@ -86,3 +86,13 @@ const TRANSITIONS: Record<SubscriptionStatus, SubscriptionStatus[]> = {
   expired: ["active"],
 };
 export const canTransition = (from: SubscriptionStatus, to: SubscriptionStatus) => TRANSITIONS[from].includes(to);
+
+const LIMIT_NOUN = { hotels: "hoteles", rooms: "habitaciones", users: "usuarios" } as const;
+/** The database refuses a write over the plan limit with `plan_limit_<kind>`; this is the text for the screen.
+ * Returns null for any other error, so callers keep their own message. */
+export function planLimitMessage(error: unknown): string | null {
+  const text = typeof error === "string" ? error : (error as { message?: unknown } | null)?.message;
+  const kind = typeof text === "string" ? /plan_limit_(hotels|rooms|users)/.exec(text)?.[1] : undefined;
+  if (kind !== "hotels" && kind !== "rooms" && kind !== "users") return null;
+  return `Tu plan ha alcanzado el máximo de ${LIMIT_NOUN[kind]}. Amplía el plan para añadir más.`;
+}

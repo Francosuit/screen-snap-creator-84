@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { accessLevel, canChangePlan, canCreate, canEnableIntegration, canTransition, canUseModule, moduleAllowed } from "@/lib/suite/plans";
+import { accessLevel, canChangePlan, canCreate, canEnableIntegration, canTransition, canUseModule, moduleAllowed, planLimitMessage } from "@/lib/suite/plans";
 import { parsePlanCatalog } from "@/lib/suite/plan-catalog";
 import { planRowFixture } from "./plan-fixture";
 
@@ -69,5 +69,12 @@ describe("plan entitlements", () => {
     expect(catalog["professional"]?.includedHotels).toBe(1);
     expect(catalog["professional"]?.additionalHotelPriceMonthlyCents).toBeNull();
     expect(catalog["professional"]?.additionalHotelPriceYearlyCents).toBeNull();
+  });
+  it("turns a database plan-limit refusal into a clear message and leaves other errors alone", () => {
+    expect(planLimitMessage({ message: "plan_limit_rooms" })).toBe("Tu plan ha alcanzado el máximo de habitaciones. Amplía el plan para añadir más.");
+    expect(planLimitMessage(new Error("plan_limit_hotels"))).toContain("hoteles");
+    expect(planLimitMessage("plan_limit_users")).toContain("usuarios");
+    expect(planLimitMessage({ message: "permission denied" })).toBeNull();
+    expect(planLimitMessage(null)).toBeNull();
   });
 });

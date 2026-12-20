@@ -138,6 +138,38 @@ suite("Plan limits enforced in the database (isolated PostgreSQL)", () => {
         expect(await count(sql, sql`select count(*)::int n from public.hotels where org_owner=${OWNER} and not archived`)).toBe(2);
         await admin(sql);
         expect(await count(sql, sql`select count(*)::int n from public.hotels where org_owner=${LEGACY} and not archived`)).toBe(2);
+
+        // Self-service subscription: only the caller's own organization, trial once, history kept.
+        const NEWORG = staff(6);
+        const plan = async (uid: string) => (await sql`select public.suite_my_plan() as p`)[0]?.["p"] as { subscription: { plan_key: string; status: string; trial_ends_at: string | null } | null; usage: { hotels: number; rooms: number; users: number } };
+        expect(await count(sql, sql`select count(*)::int n from public.suite_plans where key='business' and active and self_service and price_monthly_cents is null`)).toBe(1);
+        await sql`reset role`; await sql`set local role anon`;
+        expect(await refused(sql, (s) => s`select public.suite_choose_plan('starter')`)).not.toBe("allowed");
+        await as(sql, NEWORG);
+        expect((await plan(NEWORG)).subscription).toBeNull();
+        expect(await refused(sql, (s) => s`select public.suite_choose_plan('enterprise')`)).toContain("plan_unavailable");
+        expect(await refused(sql, (s) => s`select public.suite_choose_plan('nope')`)).toContain("plan_unavailable");
+        expect(await refused(sql, (s) => s`select public.suite_cancel_plan()`)).toContain("subscription_not_operational");
+        expect(await refused(sql, (s) => s`insert into public.suite_subscriptions(organization_id,plan_key,status) values (${NEWORG},'business','active')`)).not.toBe("allowed");
+        await sql`select public.suite_choose_plan('starter')`;
+        const first = await plan(NEWORG);
+        expect(first.subscription?.status).toBe("trialing");
+        const days = (new Date(first.subscription?.trial_ends_at ?? 0).getTime() - Date.now()) / 86400000;
+        expect(days).toBeGreaterThan(29.9); expect(days).toBeLessThan(30.1);
+        await sql`select public.suite_choose_plan('business')`;
+        const changed = await plan(NEWORG);
+        expect(changed.subscription).toMatchObject({ plan_key: "business", status: "trialing", trial_ends_at: first.subscription?.trial_ends_at });
+        await sql`select public.suite_cancel_plan()`;
+        expect((await plan(NEWORG)).subscription?.status).toBe("canceled");
+        // A canceled subscription cannot restart a free trial by choosing again.
+        expect(await refused(sql, (s) => s`select public.suite_choose_plan('starter')`)).toContain("subscription_not_operational");
+        expect(await count(sql, sql`select count(*)::int n from public.suite_subscription_events where organization_id=${NEWORG} and actor=${NEWORG}`)).toBe(3);
+        // Another organization's history and subscription stay invisible; a downgrade that does not fit is refused.
+        expect(await count(sql, sql`select count(*)::int n from public.suite_subscriptions`)).toBe(1);
+        await as(sql, OWNER);
+        expect((await plan(OWNER)).usage.hotels).toBe(2);
+        expect(await refused(sql, (s) => s`select public.suite_choose_plan('starter')`)).toContain("plan_limit_hotels");
+        expect((await plan(OWNER)).subscription?.plan_key).toBe("professional");
         throw new Error("rollback");
       }).catch((error: unknown) => { if ((error as Error).message !== "rollback") throw error; });
     } finally { await db.end(); }

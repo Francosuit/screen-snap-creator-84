@@ -1,5 +1,12 @@
 # Roadmap
 
+## Finalización definitiva — Bloque 1: planes y suscripciones (20/12/2026)
+- [x] Autorizado por Franco: aplicar a la base real límites por plan, plan Business y guardado de suscripciones. Prueba gratuita 30 días. Stripe: todavía no.
+- [ ] Probar el cambio en PostgreSQL local desechable y aplicarlo como migración.
+- [ ] Pantalla «Plan» en Configuración: catálogo, uso, elegir, cambiar y cancelar.
+- [ ] Suite completa, compilación y revisión en navegador.
+- [ ] Siguientes bloques: panel administrativo maestro, cobros de prueba (espera autorización), efecto de solo lectura al cancelar, invitaciones por correo (espera dominio).
+
 ## Suite OS 1.0 — plan maestro adoptado (09/12/2026)
 Referencia central: «SUITE OS 1.0 — Plan maestro de desarrollo, auditoría y lanzamiento comercial» (v1.0, 8 dic 2026). Orden: consolidar → motor de integraciones → Quendoo → núcleo PMS → permisos → planes → cobros → automatizaciones → Revenue → seguridad → pruebas → lanzamiento.
 

@@ -51,3 +51,65 @@ REVOKE ALL ON FUNCTION public.suite_enforce_plan_limit() FROM PUBLIC, anon, auth
 CREATE TRIGGER suite_plan_limit_hotels AFTER INSERT OR UPDATE OF archived ON public.hotels FOR EACH ROW EXECUTE FUNCTION public.suite_enforce_plan_limit();
 CREATE TRIGGER suite_plan_limit_rooms AFTER INSERT OR UPDATE OF archived ON public.hotel_rooms FOR EACH ROW EXECUTE FUNCTION public.suite_enforce_plan_limit();
 CREATE TRIGGER suite_plan_limit_members AFTER INSERT OR UPDATE OF active ON public.hotel_members FOR EACH ROW EXECUTE FUNCTION public.suite_enforce_plan_limit();
+
+-- Commercial terms that live in the catalog, editable without code.
+ALTER TABLE public.suite_plans ADD COLUMN trial_days integer NOT NULL DEFAULT 30 CHECK (trial_days >= 0);
+ALTER TABLE public.suite_plans ADD COLUMN self_service boolean NOT NULL DEFAULT true;
+UPDATE public.suite_plans SET self_service = false WHERE key = 'enterprise';
+
+-- The catalog foreign key is the only rule for which plan a subscription may hold.
+ALTER TABLE public.suite_subscriptions DROP CONSTRAINT suite_subscriptions_plan_key_check;
+
+INSERT INTO public.suite_plans (key, name, description, price_monthly_cents, price_yearly_cents, currency, max_hotels, max_rooms, max_users,
+  api_requests_per_minute, modules, integrations, features, active, display_order, commercial_terms, included_hotels)
+SELECT 'business', 'Business', 'Para hoteles con mayores necesidades operativas.', NULL, NULL, currency, 10, 400, 100,
+  300, modules, integrations, features, true, 25,
+  'Precios y suplementos por hotel adicional pendientes de definir. Hotel en Vivo incluido en cada hotel. Integraciones sujetas a disponibilidad y conexión verificada.', 1
+FROM public.suite_plans WHERE key = 'professional';
+
+-- What the signed-in owner sees: own subscription and current usage.
+CREATE FUNCTION public.suite_my_plan() RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
+  SELECT jsonb_build_object(
+    'usage', public.suite_plan_usage((select auth.uid())),
+    'subscription', (SELECT jsonb_build_object('plan_key', s.plan_key, 'status', s.status, 'trial_ends_at', s.trial_ends_at, 'current_period_end', s.current_period_end)
+      FROM public.suite_subscriptions s WHERE s.organization_id = (select auth.uid())));
+$$;
+
+-- Choose a first plan (starts the trial once) or change plan. Only for the caller's own organization;
+-- refused when current usage does not fit the target plan. History is written by the existing trigger.
+CREATE FUNCTION public.suite_choose_plan(_plan text) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE org uuid := auth.uid(); p public.suite_plans; s public.suite_subscriptions; used jsonb;
+BEGIN
+  IF org IS NULL THEN RAISE EXCEPTION 'not_authenticated' USING ERRCODE = '42501'; END IF;
+  PERFORM pg_advisory_xact_lock(hashtextextended(org::text, 2112));
+  SELECT * INTO p FROM public.suite_plans WHERE key = _plan AND active AND self_service;
+  IF NOT FOUND THEN RAISE EXCEPTION 'plan_unavailable'; END IF;
+  used := public.suite_plan_usage(org);
+  IF p.max_hotels IS NOT NULL AND (used->>'hotels')::int > p.max_hotels THEN RAISE EXCEPTION 'plan_limit_hotels'; END IF;
+  IF p.max_rooms IS NOT NULL AND (used->>'rooms')::int > p.max_rooms THEN RAISE EXCEPTION 'plan_limit_rooms'; END IF;
+  IF p.max_users IS NOT NULL AND (used->>'users')::int > p.max_users THEN RAISE EXCEPTION 'plan_limit_users'; END IF;
+  SELECT * INTO s FROM public.suite_subscriptions WHERE organization_id = org FOR UPDATE;
+  IF NOT FOUND THEN
+    INSERT INTO public.suite_subscriptions (organization_id, plan_key, status, trial_ends_at)
+    VALUES (org, _plan, CASE WHEN p.trial_days > 0 THEN 'trialing' ELSE 'pending_payment' END,
+            CASE WHEN p.trial_days > 0 THEN now() + make_interval(days => p.trial_days) END);
+  ELSIF s.status IN ('trialing','active','pending_payment','past_due') THEN
+    UPDATE public.suite_subscriptions SET plan_key = _plan WHERE organization_id = org;
+  ELSE
+    RAISE EXCEPTION 'subscription_not_operational';
+  END IF;
+  RETURN public.suite_my_plan();
+END $$;
+
+CREATE FUNCTION public.suite_cancel_plan() RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE org uuid := auth.uid();
+BEGIN
+  IF org IS NULL THEN RAISE EXCEPTION 'not_authenticated' USING ERRCODE = '42501'; END IF;
+  UPDATE public.suite_subscriptions SET status = 'canceled'
+   WHERE organization_id = org AND status IN ('trialing','active','pending_payment','past_due');
+  IF NOT FOUND THEN RAISE EXCEPTION 'subscription_not_operational'; END IF;
+  RETURN public.suite_my_plan();
+END $$;
+
+REVOKE ALL ON FUNCTION public.suite_my_plan(), public.suite_choose_plan(text), public.suite_cancel_plan() FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.suite_my_plan(), public.suite_choose_plan(text), public.suite_cancel_plan() TO authenticated;

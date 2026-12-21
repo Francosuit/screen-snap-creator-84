@@ -25,6 +25,7 @@ import { Route as PersonalRouteImport } from './routes/personal'
 import { Route as ReservasRouteImport } from './routes/reservas'
 import { Route as ResetPasswordRouteImport } from './routes/reset-password'
 import { Route as TareasRouteImport } from './routes/tareas'
+import { Route as ApiPublicChannelsChannelRouteImport } from './routes/api/public/channels/$channel'
 import { Route as ApiPublicSuiteIntegrationIdAvailabilityRouteImport } from './routes/api/public/suite/$integrationId/availability'
 import { Route as ApiPublicSuiteIntegrationIdReservationsRouteImport } from './routes/api/public/suite/$integrationId/reservations'
 
@@ -108,6 +109,12 @@ const TareasRoute = TareasRouteImport.update({
   path: '/tareas',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiPublicChannelsChannelRoute =
+  ApiPublicChannelsChannelRouteImport.update({
+    id: '/api/public/channels/$channel',
+    path: '/api/public/channels/$channel',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const ApiPublicSuiteIntegrationIdAvailabilityRoute =
   ApiPublicSuiteIntegrationIdAvailabilityRouteImport.update({
     id: '/api/public/suite/$integrationId/availability',
@@ -138,6 +145,7 @@ export interface FileRoutesByFullPath {
   '/reservas': typeof ReservasRoute
   '/reset-password': typeof ResetPasswordRoute
   '/tareas': typeof TareasRoute
+  '/api/public/channels/$channel': typeof ApiPublicChannelsChannelRoute
   '/api/public/suite/$integrationId/availability': typeof ApiPublicSuiteIntegrationIdAvailabilityRoute
   '/api/public/suite/$integrationId/reservations': typeof ApiPublicSuiteIntegrationIdReservationsRoute
 }
@@ -158,6 +166,7 @@ export interface FileRoutesByTo {
   '/reservas': typeof ReservasRoute
   '/reset-password': typeof ResetPasswordRoute
   '/tareas': typeof TareasRoute
+  '/api/public/channels/$channel': typeof ApiPublicChannelsChannelRoute
   '/api/public/suite/$integrationId/availability': typeof ApiPublicSuiteIntegrationIdAvailabilityRoute
   '/api/public/suite/$integrationId/reservations': typeof ApiPublicSuiteIntegrationIdReservationsRoute
 }
@@ -179,6 +188,7 @@ export interface FileRoutesById {
   '/reservas': typeof ReservasRoute
   '/reset-password': typeof ResetPasswordRoute
   '/tareas': typeof TareasRoute
+  '/api/public/channels/$channel': typeof ApiPublicChannelsChannelRoute
   '/api/public/suite/$integrationId/availability': typeof ApiPublicSuiteIntegrationIdAvailabilityRoute
   '/api/public/suite/$integrationId/reservations': typeof ApiPublicSuiteIntegrationIdReservationsRoute
 }
@@ -201,6 +211,7 @@ export interface FileRouteTypes {
     | '/reservas'
     | '/reset-password'
     | '/tareas'
+    | '/api/public/channels/$channel'
     | '/api/public/suite/$integrationId/availability'
     | '/api/public/suite/$integrationId/reservations'
   fileRoutesByTo: FileRoutesByTo
@@ -221,6 +232,7 @@ export interface FileRouteTypes {
     | '/reservas'
     | '/reset-password'
     | '/tareas'
+    | '/api/public/channels/$channel'
     | '/api/public/suite/$integrationId/availability'
     | '/api/public/suite/$integrationId/reservations'
   id:
@@ -241,6 +253,7 @@ export interface FileRouteTypes {
     | '/reservas'
     | '/reset-password'
     | '/tareas'
+    | '/api/public/channels/$channel'
     | '/api/public/suite/$integrationId/availability'
     | '/api/public/suite/$integrationId/reservations'
   fileRoutesById: FileRoutesById
@@ -262,6 +275,7 @@ export interface RootRouteChildren {
   ReservasRoute: typeof ReservasRoute
   ResetPasswordRoute: typeof ResetPasswordRoute
   TareasRoute: typeof TareasRoute
+  ApiPublicChannelsChannelRoute: typeof ApiPublicChannelsChannelRoute
   ApiPublicSuiteIntegrationIdAvailabilityRoute: typeof ApiPublicSuiteIntegrationIdAvailabilityRoute
   ApiPublicSuiteIntegrationIdReservationsRoute: typeof ApiPublicSuiteIntegrationIdReservationsRoute
 }
@@ -380,6 +394,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof TareasRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/public/channels/$channel': {
+      id: '/api/public/channels/$channel'
+      path: '/api/public/channels/$channel'
+      fullPath: '/api/public/channels/$channel'
+      preLoaderRoute: typeof ApiPublicChannelsChannelRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/public/suite/$integrationId/availability': {
       id: '/api/public/suite/$integrationId/availability'
       path: '/api/public/suite/$integrationId/availability'
@@ -414,6 +435,7 @@ const rootRouteChildren: RootRouteChildren = {
   ReservasRoute: ReservasRoute,
   ResetPasswordRoute: ResetPasswordRoute,
   TareasRoute: TareasRoute,
+  ApiPublicChannelsChannelRoute: ApiPublicChannelsChannelRoute,
   ApiPublicSuiteIntegrationIdAvailabilityRoute:
     ApiPublicSuiteIntegrationIdAvailabilityRoute,
   ApiPublicSuiteIntegrationIdReservationsRoute:

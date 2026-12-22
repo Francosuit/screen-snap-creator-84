@@ -64,6 +64,8 @@ suite("Launch flow through the real migrations and policies (isolated PostgreSQL
       for (const file of readdirSync("drizzle/migrations").filter((f) => f.endsWith(".sql")).sort()) {
         await db.unsafe(readFileSync(`drizzle/migrations/${file}`, "utf8").replaceAll("--> statement-breakpoint", ""));
       }
+      // Until authorized and applied as a migration, the prepared guard change is loaded from its draft.
+      if (!(await db`select 1 from pg_proc where proname='suite_operational_guard' and prosrc like '%startedIso%'`).length) await db.unsafe(readFileSync("docs/housekeeping-cycle-guard.draft.sql", "utf8"));
     } finally { await db.end(); }
   }, 60000);
 
@@ -140,6 +142,26 @@ suite("Launch flow through the real migrations and policies (isolated PostgreSQL
         expect((await sql`select count(*)::int n from public.hotel_guests where hotel_id=${hotel}`)[0]?.["n"]).toBe(0);
         expect(await denied(sql, (s) => apply(s, hotel, [{ entity: "reservations", id: "R-launch-5", before: null, after: booking("R-launch-5", "g-launch-1", "102", 20, 22) }]))).toBe("42501");
         expect(await denied(sql, (s) => s`select public.suite_edit_room(${hotel}::uuid,'101',${s.json({ type: "Doble", rate: 1 })})`)).toBe("42501");
+
+        // Housekeeping runs the whole cleaning cycle (timer and review fields included) but cannot rewrite the task or block a room.
+        const t0 = { id: "T-launch-1", title: "Limpieza", room: "101", assignee: "", dept: "housekeeping", priority: "media", day: 3, deadline: "12:00", status: "pendiente", comments: "", kind: "limpieza" };
+        const dirty = { number: "101", hk: "dirty", oos: false };
+        // Housekeeping cannot create tasks; management or reception assigns them.
+        expect(await denied(sql, (s) => apply(s, hotel, [{ entity: "tasks", id: t0.id, before: null, after: t0 }]))).toBe("42501");
+        await admin(sql);
+        await sql`insert into public.hotel_tasks(hotel_id,id,data) values (${hotel},${t0.id},${sql.json(t0 as never)})`;
+        await as(sql, HOUSEKEEPING);
+        const t1 = { ...t0, status: "en_proceso", startedAt: "10:00", assignee: "Ana", startedIso: "2026-12-22T09:00:00.000Z", cleanedBy: "Ana" };
+        await apply(sql, hotel, [{ entity: "tasks", id: t0.id, before: t0, after: t1 }, { entity: "room_operations", id: "101", before: dirty, after: { ...dirty, hk: "cleaning" } }]);
+        const t2 = { ...t1, status: "completada", endedAt: "10:20", endedIso: "2026-12-22T09:20:00.000Z", durationSec: 1200 };
+        await apply(sql, hotel, [{ entity: "tasks", id: t0.id, before: t1, after: t2 }, { entity: "room_operations", id: "101", before: { ...dirty, hk: "cleaning" }, after: { ...dirty, hk: "inspect" } }]);
+        const t3 = { ...t2, approvedBy: "Ana", approvedIso: "2026-12-22T09:25:00.000Z" };
+        await apply(sql, hotel, [{ entity: "tasks", id: t0.id, before: t2, after: t3 }, { entity: "room_operations", id: "101", before: { ...dirty, hk: "inspect" }, after: { ...dirty, hk: "clean" } }]);
+        const saved = (await sql`select data from public.hotel_tasks where hotel_id=${hotel} and id=${t0.id}`)[0]?.["data"] as Record<string, unknown>;
+        expect([saved["status"], saved["durationSec"], saved["approvedBy"]]).toEqual(["completada", 1200, "Ana"]);
+        expect((await sql`select data->>'hk' hk from public.hotel_room_operations where hotel_id=${hotel} and id='101'`)[0]?.["hk"]).toBe("clean");
+        expect(await denied(sql, (s) => apply(s, hotel, [{ entity: "tasks", id: t0.id, before: t3, after: { ...t3, title: "Otra cosa", priority: "alta" } }]))).toBe("42501");
+        expect(await denied(sql, (s) => apply(s, hotel, [{ entity: "room_operations", id: "101", before: { ...dirty, hk: "clean" }, after: { ...dirty, hk: "clean", oos: true } }]))).toBe("42501");
 
         // Another company sees and changes nothing.
         await as(sql, OUTSIDER);

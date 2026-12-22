@@ -1,5 +1,12 @@
 # Roadmap
 
+## Finalización para piloto — Bloque 1: estabilización (22/12/2026)
+- [x] Fallo confirmado: el guardián de la base rechaza el ciclo de limpieza (cronómetro y revisión) a housekeeping en hoteles reales.
+- [ ] Autorizado por Franco: aplicar `docs/housekeeping-cycle-guard.draft.sql` a la base real tras probarlo en PostgreSQL local.
+- [ ] Mensajes honesto: sin chat simulado en cuentas reales; simulación rotulada solo en demo.
+- [ ] Verificar Configuración en móvil, suite completa y commit.
+- [ ] Pendiente de decidir: notas internas de recepción guardadas (requiere tabla nueva).
+
 ## Finalización definitiva — Bloque 1: planes y suscripciones (20/12/2026)
 - [x] Autorizado por Franco: aplicar a la base real límites por plan, plan Business y guardado de suscripciones. Prueba gratuita 30 días. Stripe: todavía no.
 - [ ] Probar el cambio en PostgreSQL local desechable y aplicarlo como migración.

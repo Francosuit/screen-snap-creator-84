@@ -64,8 +64,8 @@ suite("Launch flow through the real migrations and policies (isolated PostgreSQL
       for (const file of readdirSync("drizzle/migrations").filter((f) => f.endsWith(".sql")).sort()) {
         await db.unsafe(readFileSync(`drizzle/migrations/${file}`, "utf8").replaceAll("--> statement-breakpoint", ""));
       }
-      // Until authorized and applied as a migration, the prepared guard change is loaded from its draft.
-      if (!(await db`select 1 from pg_proc where proname='suite_operational_guard' and prosrc like '%startedIso%'`).length) await db.unsafe(readFileSync("docs/housekeeping-cycle-guard.draft.sql", "utf8"));
+      // Until applied as a migration, the prepared change is loaded from its draft.
+      if (!(await db`select 1 from pg_tables where schemaname='public' and tablename='hotel_messages'`).length) await db.unsafe(readFileSync("docs/pilot-operations.draft.sql", "utf8"));
     } finally { await db.end(); }
   }, 60000);
 
@@ -146,10 +146,13 @@ suite("Launch flow through the real migrations and policies (isolated PostgreSQL
         // Housekeeping runs the whole cleaning cycle (timer and review fields included) but cannot rewrite the task or block a room.
         const t0 = { id: "T-launch-1", title: "Limpieza", room: "101", assignee: "", dept: "housekeeping", priority: "media", day: 3, deadline: "12:00", status: "pendiente", comments: "", kind: "limpieza" };
         const dirty = { number: "101", hk: "dirty", oos: false };
-        // Housekeeping cannot create tasks; management or reception assigns them.
-        expect(await denied(sql, (s) => apply(s, hotel, [{ entity: "tasks", id: t0.id, before: null, after: t0 }]))).toBe("42501");
-        await admin(sql);
-        await sql`insert into public.hotel_tasks(hotel_id,id,data) values (${hotel},${t0.id},${sql.json(t0 as never)})`;
+        // Housekeeping creates cleaning tasks (start without an assigned task, returned review) but no other department's.
+        expect(await denied(sql, (s) => apply(s, hotel, [{ entity: "tasks", id: "T-launch-x", before: null, after: { ...t0, id: "T-launch-x", dept: "recepcion" } }]))).toBe("42501");
+        expect(await denied(sql, (s) => apply(s, hotel, [{ entity: "tasks", id: "T-launch-x", before: null, after: { ...t0, id: "T-launch-x", dept: "mantenimiento" } }]))).toBe("42501");
+        await apply(sql, hotel, [{ entity: "tasks", id: t0.id, before: null, after: t0 }]);
+        // Reporting an incident saves it together with its maintenance task.
+        const inc = { id: "I-launch-1", room: "101", category: "Fontanería", description: "Grifo", photo: false, blocking: false, status: "abierta", createdAt: "10:00", reporter: "Ana", assignee: "", taskId: "T-launch-m" };
+        await apply(sql, hotel, [{ entity: "tasks", id: "T-launch-m", before: null, after: { ...t0, id: "T-launch-m", dept: "mantenimiento", kind: "mantenimiento", incidentId: inc.id } }, { entity: "incidents", id: inc.id, before: null, after: inc }]);
         await as(sql, HOUSEKEEPING);
         const t1 = { ...t0, status: "en_proceso", startedAt: "10:00", assignee: "Ana", startedIso: "2026-12-22T09:00:00.000Z", cleanedBy: "Ana" };
         await apply(sql, hotel, [{ entity: "tasks", id: t0.id, before: t0, after: t1 }, { entity: "room_operations", id: "101", before: dirty, after: { ...dirty, hk: "cleaning" } }]);
@@ -162,6 +165,30 @@ suite("Launch flow through the real migrations and policies (isolated PostgreSQL
         expect((await sql`select data->>'hk' hk from public.hotel_room_operations where hotel_id=${hotel} and id='101'`)[0]?.["hk"]).toBe("clean");
         expect(await denied(sql, (s) => apply(s, hotel, [{ entity: "tasks", id: t0.id, before: t3, after: { ...t3, title: "Otra cosa", priority: "alta" } }]))).toBe("42501");
         expect(await denied(sql, (s) => apply(s, hotel, [{ entity: "room_operations", id: "101", before: { ...dirty, hk: "clean" }, after: { ...dirty, hk: "clean", oos: true } }]))).toBe("42501");
+
+        // A returned review creates the follow-up cleaning task.
+        const back = { ...t0, id: "T-launch-2", title: "Limpieza devuelta", kind: "repaso" };
+        await apply(sql, hotel, [{ entity: "tasks", id: back.id, before: null, after: back }, { entity: "tasks", id: t0.id, before: t3, after: { ...t3, returnedBy: "Ana", returnedIso: "2026-12-22T09:30:00.000Z", returnReason: "Polvo" } }]);
+
+        // Messages between departments: stamped with the real author, seen only by the hotel and the addressed department.
+        await sql`insert into public.hotel_messages(hotel_id,author_id,author_name,to_role,room,body) values (${hotel},${OWNER},'Falsa',null,'101','  Falta ropa de cama  ')`;
+        const [mine] = await sql`select author_id, author_name, author_role, body from public.hotel_messages where hotel_id=${hotel}`;
+        expect([mine?.["author_id"], mine?.["author_role"], mine?.["body"]]).toEqual([HOUSEKEEPING, "housekeeping", "Falta ropa de cama"]);
+        expect(mine?.["author_name"]).not.toBe("Falsa");
+        expect(await denied(sql, (s) => s`insert into public.hotel_messages(hotel_id,author_id,body) values (${hotel},${HOUSEKEEPING},'   ')`)).toBe("23514");
+        expect(await denied(sql, (s) => s`insert into public.hotel_messages(hotel_id,author_id,room,body) values (${hotel},${HOUSEKEEPING},'999','x')`)).not.toBe("allowed");
+        expect(await denied(sql, (s) => s`update public.hotel_messages set body='otro' where hotel_id=${hotel}`)).toBe("42501");
+        await sql`insert into public.hotel_message_reads(hotel_id,user_id) values (${hotel},${HOUSEKEEPING})`;
+        expect(await denied(sql, (s) => s`insert into public.hotel_message_reads(hotel_id,user_id) values (${hotel},${OWNER})`)).toBe("42501");
+        await as(sql, OWNER);
+        await sql`insert into public.hotel_messages(hotel_id,author_id,to_role,body) values (${hotel},${OWNER},'reception','Solo recepción')`;
+        await sql`insert into public.hotel_messages(hotel_id,author_id,to_role,body) values (${hotel},${OWNER},'housekeeping','Para limpieza')`;
+        expect((await sql`select count(*)::int n from public.hotel_messages where hotel_id=${hotel}`)[0]?.["n"]).toBe(3);
+        await as(sql, HOUSEKEEPING);
+        expect((await sql`select body from public.hotel_messages where hotel_id=${hotel} order by created_at, body`).map((r) => r["body"]).sort()).toEqual(["Falta ropa de cama", "Para limpieza"]);
+        await as(sql, OUTSIDER);
+        expect((await sql`select count(*)::int n from public.hotel_messages`)[0]?.["n"]).toBe(0);
+        expect(await denied(sql, (s) => s`insert into public.hotel_messages(hotel_id,author_id,body) values (${hotel},${OUTSIDER},'hola')`)).toBe("42501");
 
         // Another company sees and changes nothing.
         await as(sql, OUTSIDER);

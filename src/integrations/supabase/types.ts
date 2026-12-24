@@ -777,6 +777,62 @@ export type Database = {
           },
         ]
       }
+      suite_launch_admins: {
+        Row: {
+          added_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          added_at?: string
+          user_id: string
+        }
+        Update: {
+          added_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
+      suite_launch_events: {
+        Row: {
+          actor: string
+          actor_name: string
+          at: string
+          body: string
+          id: number
+          item_key: string
+          kind: string
+          next_action: string | null
+          passed: boolean | null
+          status: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          actor: string
+          actor_name?: string
+          at?: string
+          body: string
+          id?: never
+          item_key: string
+          kind: string
+          next_action?: string | null
+          passed?: boolean | null
+          status?: string | null
+        }
+        Update: {
+          actor?: string
+          actor_name?: string
+          at?: string
+          body?: string
+          id?: never
+          item_key?: string
+          kind?: string
+          next_action?: string | null
+          passed?: boolean | null
+          status?: string | null
+        }
+        Relationships: []
+      }
       suite_plans: {
         Row: {
           active: boolean

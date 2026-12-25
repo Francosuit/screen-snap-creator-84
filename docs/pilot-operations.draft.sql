@@ -62,6 +62,9 @@ CREATE TABLE public.hotel_messages(
   created_at timestamptz NOT NULL DEFAULT now());
 CREATE INDEX hotel_messages_hotel_created_idx ON public.hotel_messages(hotel_id, created_at DESC);
 GRANT SELECT, INSERT ON public.hotel_messages TO authenticated;
+-- Default platform grants otherwise leave UPDATE/DELETE available (RLS filters to zero rows).
+-- Explicitly enforce the immutable-message contract without altering any policy.
+REVOKE UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER ON public.hotel_messages FROM authenticated;
 GRANT ALL ON public.hotel_messages TO service_role;
 ALTER TABLE public.hotel_messages ENABLE ROW LEVEL SECURITY;
 CREATE POLICY messages_read ON public.hotel_messages FOR SELECT TO authenticated USING (

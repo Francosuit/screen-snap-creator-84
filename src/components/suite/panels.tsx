@@ -13,6 +13,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { futureReservations, BED_KINDS, OCCUPANCY, ROOM_EXTRAS, BATH_OPTIONS, WINDOW_SIDES, type WindowSide, bedSleeps, bedsText, parseBeds, validateRoomEdit, type Room, type RoomEdit } from "@/lib/suite/data";
 import { PrioPill, ResPill, RoomPill, Row, TaskPill } from "./ui";
+import { CleaningHistory } from "./CleaningHistory";
 import { roomHistory } from "@/lib/suite/cloud";
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
@@ -257,6 +258,7 @@ export function RoomSheet({ room, onClose, onOpenRes, edit = false }: { room: st
               ))}
               {!history.length && !s.log.some((l: { text: string }) => l.text.startsWith(`Habitación ${rm.number} `)) && <p className="py-2 text-sm text-muted-foreground">Sin cambios registrados.</p>}
             </Section>
+            <div className="border-t px-6 py-4"><CleaningHistory room={rm.number} /></div>
             <Section title="Estados (separados)">
               <Row k="Habitación" v={<RoomPill state={roomState(rm.number)} />} />
               <Row k="Estancia" v={occ ? "IN HOUSE" : "Sin huésped"} />

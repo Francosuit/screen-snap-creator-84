@@ -123,7 +123,9 @@ suite("persisted commercial catalog (isolated real PostgreSQL)", () => {
     await expect(fixture(async sql => {
       await sql`insert into suite_subscriptions(organization_id,plan_key,status) values(${organization},'starter','active')`;
       await sql`delete from suite_plans where key='starter'`;
-    })).rejects.toMatchObject({ code: "23503" });
+    // The catalog FK explicitly uses ON DELETE RESTRICT (0016): PostgreSQL returns
+    // restrict_violation (23001), not foreign_key_violation (23503 / NO ACTION).
+    })).rejects.toMatchObject({ code: "23001" });
   });
   it("cannot remove essential Hotel en Vivo", async () => {
     await expect(fixture(async sql => {

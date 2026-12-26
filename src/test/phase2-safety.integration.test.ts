@@ -59,6 +59,7 @@ suite('Phase 2 local safety, production schema and narrow drafts', () => {
       if (!platform) throw new Error('Missing isolated platform fixture');
       await db.unsafe(platform);
       for (const file of readdirSync('drizzle/migrations').filter(f => f.endsWith('.sql')).sort()) await db.unsafe(readFileSync(`drizzle/migrations/${file}`,'utf8').replaceAll('--> statement-breakpoint',''));
+      await db.unsafe(readFileSync('docs/0024_housekeeping_integrity.draft.sql','utf8'));
     } finally { await db.end(); }
   }, 60000);
 
@@ -119,12 +120,12 @@ suite('Phase 2 local safety, production schema and narrow drafts', () => {
 
   it('rejects stale double starts and finishes and a second employee using the same snapshot', async () => fixture(async(s,hotel) => {
     await as(s,H);
-    await apply(s,hotel,[change(task,running)]);
+    await apply(s,hotel,[change(task,running),roomChange(dirty,{...dirty,hk:'cleaning'})]);
     expect(await denied(s,sp=>apply(sp,hotel,[change(task,running)]))).toBe('40001');
     await as(s,H2);
     expect(await denied(s,sp=>apply(sp,hotel,[change(task,{...running,cleanedBy:'Beto'})]))).toBe('40001');
     await as(s,H);
-    await apply(s,hotel,[change(running,finished)]);
+    await apply(s,hotel,[change(running,finished),roomChange({...dirty,hk:'cleaning'},{...dirty,hk:'inspect'})]);
     expect(await denied(s,sp=>apply(sp,hotel,[change(running,finished)]))).toBe('40001');
   }));
 
@@ -138,8 +139,10 @@ suite('Phase 2 local safety, production schema and narrow drafts', () => {
 
   it('narrow draft lets housekeeping create only its department, keeps updates restricted and forbids deletion', async () => fixture(async(s,hotel)=> {
     await s.unsafe(readFileSync('docs/housekeeping-task-create.draft.sql','utf8'));
+    // Creation permission is tested on a free second room, not a duplicate open cycle.
+    await s`insert into public.hotel_rooms(hotel_id,number,floor,type,rate) values (${hotel},'102',1,'Doble',100)`;
+    const created = {...task,id:'T-created',room:'102'};
     await as(s,H);
-    const created = {...task,id:'T-created'};
     await apply(s,hotel,[{entity:'tasks',id:created.id,before:null,after:created}]);
     expect((await s`select data from public.hotel_tasks where hotel_id=${hotel} and id=${created.id}`)[0]?.['data']).toEqual(created);
     expect(await denied(s,sp=>apply(sp,hotel,[{entity:'tasks',id:'T-other',before:null,after:{...created,id:'T-other',dept:'recepcion'}}]))).toBe('42501');
@@ -157,8 +160,8 @@ suite('Phase 2 local safety, production schema and narrow drafts', () => {
 
   it('records cleaning start and finish in persistent audit history (acceptance regression)', async () => fixture(async(s,hotel)=> {
     await as(s,H);
-    await apply(s,hotel,[change(task,running)]);
-    await apply(s,hotel,[change(running,finished)]);
+    await apply(s,hotel,[change(task,running),roomChange(dirty,{...dirty,hk:'cleaning'})]);
+    await apply(s,hotel,[change(running,finished),roomChange({...dirty,hk:'cleaning'},{...dirty,hk:'inspect'})]);
     await as(s,D);
     expect((await s`select count(*)::int n from public.audit_log where hotel_id=${hotel} and entity='hotel_tasks'`)[0]?.['n']).toBeGreaterThanOrEqual(3);
   }));
@@ -188,7 +191,7 @@ suite('Phase 2 local safety, production schema and narrow drafts', () => {
     finally { await offline.end(); }
     await as(s,H);
     expect((await s`select data from public.hotel_tasks where hotel_id=${hotel}`)[0]?.['data']).toEqual(task);
-    await apply(s,hotel,[change(task,running)]);
+    await apply(s,hotel,[change(task,running),roomChange(dirty,{...dirty,hk:'cleaning'})]);
     expect((await s`select data from public.hotel_tasks where hotel_id=${hotel}`)[0]?.['data']).toEqual(running);
   }));
 
@@ -201,13 +204,14 @@ suite('Phase 2 local safety, production schema and narrow drafts', () => {
         hotel=String(row?.['id']);
         await s`insert into public.hotel_rooms(hotel_id,number,floor,type,rate) values (${hotel},'101',1,'Doble',100)`;
         await s`insert into public.hotel_members(hotel_id,user_id,role) values (${hotel},${H},'housekeeping'),(${hotel},${H2},'housekeeping')`;
+        await s`update public.hotel_room_operations set data=${s.json(dirty)} where hotel_id=${hotel} and id='101'`;
         await s`insert into public.hotel_tasks(hotel_id,id,data) values (${hotel},${task.id},${s.json(task)})`;
       });
       const start = async(uid:string,name:string) => {
         const employee = client();
         try { await employee.begin(async s => {
           await as(s as unknown as Sql,uid);
-          await apply(s as unknown as Sql,hotel,[change(task,{...running,cleanedBy:name})]);
+          await apply(s as unknown as Sql,hotel,[change(task,{...running,cleanedBy:name}),roomChange(dirty,{...dirty,hk:'cleaning'})]);
         }); return 'committed'; }
         catch(e) { return String((e as {code?:string}).code); }
         finally { await employee.end(); }
@@ -216,4 +220,72 @@ suite('Phase 2 local safety, production schema and narrow drafts', () => {
       expect(Number((await db`select version from public.hotel_tasks where hotel_id=${hotel}`)[0]?.['version'])).toBe(2);
     } finally { await db.end(); }
   });
+
+  it('rejects a second start with fresh data, a second finish, invalid dates and room-only completion', async () => fixture(async(s,hotel) => {
+    await as(s,H);
+    await apply(s,hotel,[change(task,running),roomChange(dirty,{...dirty,hk:'cleaning'})]);
+    expect(await denied(s,sp=>apply(sp,hotel,[change(running,{...running,startedIso:'2026-12-25T09:01:00Z'})]))).toBe('23514');
+    expect(await denied(s,sp=>apply(sp,hotel,[change(running,{...finished,endedIso:'2026-12-25T08:59:00Z'})]))).toBe('23514');
+    expect(await denied(s,sp=>apply(sp,hotel,[roomChange({...dirty,hk:'cleaning'},{...dirty,hk:'inspect'})]))).toBe('23514');
+    expect(await denied(s,sp=>apply(sp,hotel,[change(running,finished)]))).toBe('23514');
+    await apply(s,hotel,[change(running,finished),roomChange({...dirty,hk:'cleaning'},{...dirty,hk:'inspect'})]);
+    expect(await denied(s,sp=>apply(sp,hotel,[change(finished,{...finished,endedIso:'2026-12-25T09:21:00Z',durationSec:1260})]))).toBe('23514');
+    expect((await s`select count(*)::int n from public.audit_log where hotel_id=${hotel} and action='cleaning_finish'`)[0]?.['n']).toBe(1);
+  }));
+
+  it('keeps history immutable, hotel scoped and stamped with the verified starter and finisher', async () => fixture(async(s,hotel) => {
+    await as(s,H);
+    await apply(s,hotel,[change(task,running),roomChange(dirty,{...dirty,hk:'cleaning'})]);
+    await as(s,H2);
+    await apply(s,hotel,[change(running,finished),roomChange({...dirty,hk:'cleaning'},{...dirty,hk:'inspect'})]);
+    const events = await s`select actor,action,before,after from public.audit_log where hotel_id=${hotel} and entity='hotel_tasks' order by id`;
+    expect(events.map(e=>e['action'])).toEqual(['cleaning_created','cleaning_start','cleaning_finish']);
+    expect(events.map(e=>e['actor'])).toEqual([null,H,H2]);
+    expect(events[1]?.['before'].status).toBe('pendiente');
+    expect(events[2]?.['after'].endedIso).toBe(finished.endedIso);
+    expect(await denied(s,sp=>sp`update public.audit_log set actor=${O} where hotel_id=${hotel}`)).toBe('42501');
+    expect(await denied(s,sp=>sp`delete from public.audit_log where hotel_id=${hotel}`)).toBe('42501');
+    expect(await denied(s,sp=>sp`insert into public.audit_log(hotel_id,entity,entity_key,action) values (${hotel},'hotel_tasks','fake','cleaning_finish')`)).toBe('42501');
+    await as(s,'00000000-0000-4000-9000-000000000099');
+    expect(await s`select * from public.audit_log where hotel_id=${hotel}`).toHaveLength(0);
+    expect(await s`select * from public.hotel_tasks where hotel_id=${hotel}`).toHaveLength(0);
+  }));
+
+  it('approves once and returns a later cycle without changing the finished cycle', async () => fixture(async(s,hotel) => {
+    await s.unsafe(readFileSync('docs/housekeeping-task-create.draft.sql','utf8'));
+    await as(s,H);
+    await apply(s,hotel,[change(task,running),roomChange(dirty,{...dirty,hk:'cleaning'})]);
+    await apply(s,hotel,[change(running,finished),roomChange({...dirty,hk:'cleaning'},{...dirty,hk:'inspect'})]);
+    await as(s,D);
+    const approved={...finished,approvedBy:'Directora',approvedIso:'2026-12-25T09:25:00Z'};
+    await apply(s,hotel,[change(finished,approved),roomChange({...dirty,hk:'inspect'},{...dirty,hk:'clean'})]);
+    expect(await denied(s,sp=>apply(sp,hotel,[change(approved,{...approved,returnedBy:'Directora',returnedIso:'2026-12-25T09:26:00Z'})]))).toBe('23514');
+    expect((await s`select count(*)::int n from public.audit_log where hotel_id=${hotel} and action='cleaning_approve'`)[0]?.['n']).toBe(1);
+  }));
+
+  it('does not create false audit events on a rejected batch and preserves history through retry', async () => fixture(async(s,hotel) => {
+    await as(s,H);
+    expect(await denied(s,sp=>apply(sp,hotel,[change(task,running),roomChange(dirty,{...dirty,hk:'cleaning',oos:true})]))).toBe('42501');
+    expect((await s`select count(*)::int n from public.audit_log where hotel_id=${hotel} and action='cleaning_start'`)[0]?.['n']).toBe(0);
+    await apply(s,hotel,[change(task,running),roomChange(dirty,{...dirty,hk:'cleaning'})]);
+    expect((await s`select count(*)::int n from public.audit_log where hotel_id=${hotel} and action='cleaning_start'`)[0]?.['n']).toBe(1);
+  }));
+
+  it('enforces task department updates, authorized description and cross-hotel isolation', async () => fixture(async(s,hotel) => {
+    await s.unsafe(readFileSync('docs/housekeeping-task-create.draft.sql','utf8'));
+    await s`insert into public.hotel_rooms(hotel_id,number,floor,type,rate) values (${hotel},'102',1,'Doble',100)`;
+    const maintenance={...task,id:'T-maint',room:'102',dept:'mantenimiento'};
+    await s`insert into public.hotel_tasks(hotel_id,id,data) values (${hotel},${maintenance.id},${s.json(maintenance)})`;
+    await as(s,H);
+    expect(await denied(s,sp=>apply(sp,hotel,[{entity:'tasks',id:maintenance.id,before:maintenance,after:{...maintenance,status:'en_proceso'}}]))).toBe('42501');
+    expect(await denied(s,sp=>apply(sp,hotel,[change(task,{...task,comments:'Unauthorized edit'})]))).toBe('42501');
+    await apply(s,hotel,[change(task,running),roomChange(dirty,{...dirty,hk:'cleaning'})]);
+    await as(s,D);
+    const managed={...running,comments:'Supervisor review'};
+    await apply(s,hotel,[change(running,managed)]);
+    expect((await s`select data->>'comments' comments from public.hotel_tasks where hotel_id=${hotel} and id=${task.id}`)[0]?.['comments']).toBe('Supervisor review');
+    await as(s,'00000000-0000-4000-9000-000000000099');
+    expect(await denied(s,sp=>apply(sp,hotel,[change(managed,finished)]))).toBe('42501');
+  }));
+
 });

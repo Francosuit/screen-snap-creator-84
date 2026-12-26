@@ -49,7 +49,7 @@ export function HousekeepingHome() {
 function TaskSheet({ task, onClose, onStart, onFinish, startLabel, finishLabel, onReport }: {
   task?: Task | undefined; onClose: () => void; onStart: () => void; onFinish: () => void; startLabel: string; finishLabel: string; onReport?: (() => void) | undefined;
 }) {
-  const { isDemo, today } = useSuite();
+  const { isDemo, today, cloud } = useSuite();
   return (
     <Sheet open={!!task} onOpenChange={(o) => !o && onClose()}>
       <SheetContent className="w-full overflow-y-auto sm:max-w-md">
@@ -67,8 +67,9 @@ function TaskSheet({ task, onClose, onStart, onFinish, startLabel, finishLabel, 
             </div>
             {task.comments && <p className="mt-4 rounded-xl bg-muted p-3 text-sm">{task.comments}</p>}
             <div className="mt-6 grid gap-2">
-              {task.status === "pendiente" && <Button size="lg" onClick={onStart}><Play className="mr-1.5 h-4 w-4" />{startLabel}</Button>}
-              {task.status === "en_proceso" && <Button size="lg" onClick={onFinish}><CheckCircle2 className="mr-1.5 h-4 w-4" />{finishLabel}</Button>}
+              {cloud === "pending" && <p role="status">Guardando limpieza… espera la confirmación.</p>}
+              {task.status === "pendiente" && <Button size="lg" disabled={cloud === "pending"} onClick={onStart}><Play className="mr-1.5 h-4 w-4" />{startLabel}</Button>}
+              {task.status === "en_proceso" && <Button size="lg" disabled={cloud === "pending"} onClick={onFinish}><CheckCircle2 className="mr-1.5 h-4 w-4" />{finishLabel}</Button>}
               {task.status === "completada" && <div className="rounded-xl bg-st-ready/10 p-3 text-center text-sm font-medium text-st-ready">Completada a las {task.endedAt}</div>}
               {onReport && <Button variant="outline" onClick={onReport}><AlertTriangle className="mr-1.5 h-4 w-4" />Reportar problema</Button>}
             </div>

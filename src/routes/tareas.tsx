@@ -26,7 +26,7 @@ export const Route = createFileRoute("/tareas")({
 const DEPT = { housekeeping: "Housekeeping", mantenimiento: "Mantenimiento", recepcion: "Recepción", revenue: "Revenue" } as const;
 
 function Tareas() {
-  const { s, actions, isDemo, today } = useSuite();
+  const { s, actions, isDemo, today, cloud } = useSuite();
   const scope = s.role === "housekeeping" ? "housekeeping" : s.role === "maintenance" ? "mantenimiento" : null;
   const [dept, setDept] = useState<string>("todas");
   const [report, setReport] = useState(false);
@@ -37,6 +37,7 @@ function Tareas() {
     <div>
       <PageHeader title="Tareas" sub={`${list.filter((t) => t.status !== "completada").length} abiertas · ${s.incidents.filter((i) => i.status !== "resuelta").length} incidencias activas`}
         right={<Button variant="outline" onClick={() => setReport(true)}><AlertTriangle className="mr-1.5 h-4 w-4" />Reportar problema</Button>} />
+      {cloud === "pending" && <p role="status" className="mb-3 text-sm">Guardando limpieza… espera la confirmación.</p>}
       {!scope && (
         <div className="mb-4 max-w-full overflow-x-auto">
           <Tabs value={dept} onValueChange={setDept}>
@@ -58,8 +59,8 @@ function Tareas() {
                   </div>
                   <div className="flex flex-wrap gap-2">
                     <Button size="sm" variant="outline" asChild><Link to="/hotel" search={{ room }}>Ver ficha</Link></Button>
-                    {cycle && <Button size="sm" variant="outline" onClick={() => { const r = window.prompt("Motivo de la devolución (opcional)"); if (r !== null) actions.roomOp(room, "return", r); }}>Devolver</Button>}
-                    {cycle && <Button size="sm" onClick={() => actions.roomOp(room, "approve")}>Aprobar</Button>}
+                    {cycle && <Button size="sm" disabled={cloud === "pending"} variant="outline" onClick={() => { const r = window.prompt("Motivo de la devolución (opcional)"); if (r !== null) actions.roomOp(room, "return", r); }}>Devolver</Button>}
+                    {cycle && <Button size="sm" disabled={cloud === "pending"} onClick={() => actions.roomOp(room, "approve")}>Aprobar</Button>}
                   </div>
                 </div>
               </Card>
@@ -85,8 +86,8 @@ function Tareas() {
                 {t.comments && <div className="mt-1 text-sm text-muted-foreground">{t.comments}</div>}
               </div>
               <div className="flex gap-2">
-                {t.status === "pendiente" && <Button size="sm" onClick={() => actions.startTask(t.id)}>{t.dept === "housekeeping" ? "Empezar limpieza" : "Empezar"}</Button>}
-                {t.status === "en_proceso" && <Button size="sm" onClick={() => actions.finishTask(t.id)}>{t.dept === "housekeeping" ? "Finalizar limpieza" : "Resuelto"}</Button>}
+                {t.status === "pendiente" && <Button size="sm" disabled={cloud === "pending"} onClick={() => actions.startTask(t.id)}>{t.dept === "housekeeping" ? "Empezar limpieza" : "Empezar"}</Button>}
+                {t.status === "en_proceso" && <Button size="sm" disabled={cloud === "pending"} onClick={() => actions.finishTask(t.id)}>{t.dept === "housekeeping" ? "Finalizar limpieza" : "Resuelto"}</Button>}
               </div>
             </div>
           </Card>

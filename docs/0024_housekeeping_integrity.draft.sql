@@ -138,7 +138,7 @@ WHERE entity='hotel_tasks';
 
 -- Same invoker authorization, bounds, hotel lock, row locks and CAS; final consistency check only.
 CREATE OR REPLACE FUNCTION public.suite_apply_operations(_hotel uuid,_changes jsonb) RETURNS void LANGUAGE plpgsql SECURITY INVOKER SET search_path=public AS $$
-DECLARE c jsonb; table_name text; current_data jsonb; affected int;
+DECLARE c jsonb; table_name text; current_data jsonb; visible_data jsonb; affected int;
 BEGIN
 IF auth.uid() IS NULL OR NOT public.is_hotel_member(_hotel,auth.uid()) THEN RAISE EXCEPTION 'Hotel access denied' USING ERRCODE='42501'; END IF;
 IF jsonb_typeof(_changes)<>'array' OR jsonb_array_length(_changes)>200 THEN RAISE EXCEPTION 'Invalid operation batch'; END IF;
@@ -146,6 +146,12 @@ PERFORM set_config('suite.operation_batch','on',true); PERFORM pg_advisory_xact_
 FOR c IN SELECT value FROM jsonb_array_elements(_changes) LOOP
 IF COALESCE(c->>'entity','') NOT IN ('guests','reservations','tasks','incidents','room_operations') THEN RAISE EXCEPTION 'Unknown entity'; END IF; table_name='hotel_'||(c->>'entity');
 EXECUTE format('SELECT data FROM public.%I WHERE hotel_id=$1 AND id=$2 FOR UPDATE',table_name) INTO current_data USING _hotel,c->>'id';
+-- FOR UPDATE also applies UPDATE RLS: a readable, non-writable row is not a stale snapshot.
+-- Keep SECURITY INVOKER and both policies; do not use a privileged existence probe.
+IF current_data IS NULL THEN
+  EXECUTE format('SELECT data FROM public.%I WHERE hotel_id=$1 AND id=$2',table_name) INTO visible_data USING _hotel,c->>'id';
+  IF visible_data IS NOT NULL THEN RAISE EXCEPTION 'Operation not permitted' USING ERRCODE='42501'; END IF;
+END IF;
 IF current_data IS DISTINCT FROM NULLIF(c->'before','null'::jsonb) THEN RAISE EXCEPTION 'Another user changed this record; reload and retry' USING ERRCODE='40001'; END IF;
 IF c->'after' IS NULL OR c->'after'='null'::jsonb THEN EXECUTE format('DELETE FROM public.%I WHERE hotel_id=$1 AND id=$2',table_name) USING _hotel,c->>'id';
 ELSIF current_data IS NULL THEN EXECUTE format('INSERT INTO public.%I(hotel_id,id,data) VALUES($1,$2,$3)',table_name) USING _hotel,c->>'id',c->'after';
@@ -153,7 +159,11 @@ ELSE EXECUTE format('UPDATE public.%I SET data=$3 WHERE hotel_id=$1 AND id=$2',t
 GET DIAGNOSTICS affected=ROW_COUNT; IF affected<>1 THEN RAISE EXCEPTION 'Operation not permitted' USING ERRCODE='42501'; END IF;
 END LOOP;
 -- Validate final persisted task + room together, never an intermediate batch state.
-FOR c IN SELECT value FROM jsonb_array_elements(_changes) WHERE value->>'entity'='tasks' AND value->'after'->>'dept'='housekeeping' LOOP
+FOR c IN SELECT value FROM jsonb_array_elements(_changes)
+WHERE value->>'entity'='tasks' AND value->'after'->>'dept'='housekeeping'
+AND (value->'before' IS NULL OR value->'before'='null'::jsonb OR
+     (value->'after'->'status',value->'after'->'startedIso',value->'after'->'endedIso',value->'after'->'approvedIso',value->'after'->'returnedIso') IS DISTINCT FROM
+     (value->'before'->'status',value->'before'->'startedIso',value->'before'->'endedIso',value->'before'->'approvedIso',value->'before'->'returnedIso')) LOOP
   current_data=c->'after';
   IF current_data->>'status' IN ('en_proceso','completada') AND NOT EXISTS (
     SELECT 1 FROM public.hotel_room_operations r WHERE r.hotel_id=_hotel AND r.id=current_data->>'room'

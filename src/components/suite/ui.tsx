@@ -101,11 +101,11 @@ export function Row({ k, v }: { k: string; v: ReactNode }) {
   );
 }
 
-export function NoAccess() {
+export function NoAccess({ demo = true }: { demo?: boolean }) {
   return (
     <Card className="mx-auto mt-16 max-w-md text-center">
       <div className="text-lg font-semibold">Sin acceso con este rol</div>
-      <p className="mt-2 text-sm text-muted-foreground">Cambia de usuario en el selector superior para ver este módulo.</p>
+      <p className="mt-2 text-sm text-muted-foreground">{demo ? "Cambia de usuario en el selector superior para ver este módulo." : "Este módulo no está disponible para tu puesto en este hotel."}</p>
     </Card>
   );
 }

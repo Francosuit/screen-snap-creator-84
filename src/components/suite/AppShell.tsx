@@ -187,7 +187,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       <div className="flex min-w-0 flex-1 flex-col">
         <Topbar />
         <main className="mx-auto w-full max-w-[1400px] flex-1 px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
-          {!isDemo && !hotels.length ? <div className="py-16 text-center"><h1 className="text-2xl font-semibold">Todavía no tienes hoteles</h1><Button asChild className="mt-6"><Link to="/crear-hotel">Crear mi primer hotel</Link></Button></div> : allowed ? children : <NoAccess />}
+          {!isDemo && !hotels.length ? <div className="py-16 text-center"><h1 className="text-2xl font-semibold">Todavía no tienes hoteles</h1><Button asChild className="mt-6"><Link to="/crear-hotel">Crear mi primer hotel</Link></Button></div> : allowed ? children : <NoAccess demo={isDemo} />}
         </main>
       </div>
     </div>

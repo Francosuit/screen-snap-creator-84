@@ -65,7 +65,7 @@ suite("Launch flow through the real migrations and policies (isolated PostgreSQL
         await db.unsafe(readFileSync(`drizzle/migrations/${file}`, "utf8").replaceAll("--> statement-breakpoint", ""));
       }
       // Until applied as a migration, the prepared change is loaded from its draft.
-      if (!(await db`select 1 from pg_tables where schemaname='public' and tablename='hotel_messages'`).length) await db.unsafe(readFileSync("docs/pilot-operations.draft.sql", "utf8"));
+      if (!(await db`select 1 from pg_tables where schemaname='public' and tablename='hotel_messages'`).length) for (const draft of ["0024_operations_permissions", "internal-messages"]) await db.unsafe(readFileSync(`docs/${draft}.draft.sql`, "utf8"));
     } finally { await db.end(); }
   }, 60000);
 
@@ -166,9 +166,13 @@ suite("Launch flow through the real migrations and policies (isolated PostgreSQL
         expect(await denied(sql, (s) => apply(s, hotel, [{ entity: "tasks", id: t0.id, before: t3, after: { ...t3, title: "Otra cosa", priority: "alta" } }]))).toBe("42501");
         expect(await denied(sql, (s) => apply(s, hotel, [{ entity: "room_operations", id: "101", before: { ...dirty, hk: "clean" }, after: { ...dirty, hk: "clean", oos: true } }]))).toBe("42501");
 
-        // A returned review creates the follow-up cleaning task.
-        const back = { ...t0, id: "T-launch-2", title: "Limpieza devuelta", kind: "repaso" };
-        await apply(sql, hotel, [{ entity: "tasks", id: back.id, before: null, after: back }, { entity: "tasks", id: t0.id, before: t3, after: { ...t3, returnedBy: "Ana", returnedIso: "2026-12-22T09:30:00.000Z", returnReason: "Polvo" } }]);
+        // An approved cycle is closed; a later cycle returned in review creates the follow-up cleaning task in the same save.
+        expect(await denied(sql, (s) => apply(s, hotel, [{ entity: "tasks", id: t0.id, before: t3, after: { ...t3, returnedBy: "Ana", returnedIso: "2026-12-22T09:30:00.000Z" } }]))).toBe("23514");
+        const u1 = { ...t1, id: "T-launch-3" }, u2 = { ...t2, id: "T-launch-3" }, back = { ...t0, id: "T-launch-2", title: "Limpieza devuelta", kind: "repaso" };
+        const op2 = (hk: string) => ({ ...dirty, hk });
+        await apply(sql, hotel, [{ entity: "tasks", id: u1.id, before: null, after: u1 }, { entity: "room_operations", id: "101", before: op2("clean"), after: op2("cleaning") }]);
+        await apply(sql, hotel, [{ entity: "tasks", id: u1.id, before: u1, after: u2 }, { entity: "room_operations", id: "101", before: op2("cleaning"), after: op2("inspect") }]);
+        await apply(sql, hotel, [{ entity: "tasks", id: back.id, before: null, after: back }, { entity: "tasks", id: u1.id, before: u2, after: { ...u2, returnedBy: "Ana", returnedIso: "2026-12-22T09:30:00.000Z", returnReason: "Polvo" } }, { entity: "room_operations", id: "101", before: op2("inspect"), after: op2("dirty") }]);
 
         // Messages between departments: stamped with the real author, seen only by the hotel and the addressed department.
         await sql`insert into public.hotel_messages(hotel_id,author_id,author_name,to_role,room,body) values (${hotel},${OWNER},'Falsa',null,'101','  Falta ropa de cama  ')`;

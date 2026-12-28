@@ -8,7 +8,7 @@ export const apiRequest = z.object({
   organizationId: id, hotelId: id, connectionId: id,
   operation: apiOperation, idempotencyKey: id,
   // Adapters own provider-specific validation; never log payloads or return them in history.
-  payload: z.record(z.unknown()),
+  payload: z.record(z.string(), z.unknown()),
 }).strict();
 export type ApiRequest = z.infer<typeof apiRequest>;
 export interface Connection {

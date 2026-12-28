@@ -21,8 +21,10 @@ O='00000000-0000-4000-b000-000000000001'
 H='00000000-0000-4000-b000-000000000002'
 D='00000000-0000-4000-b000-000000000003'
 HOTEL='00000000-0000-4000-b000-000000000004'
-IDENTITIES={'cleaner':(H,'Ana Sintética'),'supervisor':(D,'Supervisora Sintética'),'admin':(O,'Administradora Sintética')}
-ALLOWED={'profiles','company_worlds','hotels','hotel_rooms','hotel_floors','hotel_members','audit_log','hotel_tasks','hotel_room_operations','suite_subscriptions','suite_launch_admins'}
+R='00000000-0000-4000-b000-000000000005'
+M='00000000-0000-4000-b000-000000000006'
+IDENTITIES={'cleaner':(H,'Ana Sintética'),'supervisor':(D,'Supervisora Sintética'),'admin':(O,'Administradora Sintética'),'reception':(R,'Recepción Sintética'),'technician':(M,'Luis Sintético')}
+ALLOWED={'profiles','company_worlds','hotels','hotel_rooms','hotel_floors','hotel_members','audit_log','hotel_tasks','hotel_room_operations','hotel_budgets','hotel_invites','suite_subscriptions','suite_launch_admins'}
 expect.set_options(timeout=15000)
 def literal(x): return "'"+str(x).replace("'","''")+"'"
 def sql(query,uid=None):
@@ -43,7 +45,7 @@ def setup():
     source=(ROOT/'src/test/launch-flow.integration.test.ts').read_text()
     platform=re.search(r'const platform = `([\s\S]*?)`;',source).group(1)
     scripts=[platform]+[p.read_text().replace('--> statement-breakpoint','') for p in sorted((ROOT/'drizzle/migrations').glob('*.sql'))]
-    scripts += [(ROOT/'docs/0024_housekeeping_integrity.draft.sql').read_text(),(ROOT/'docs/housekeeping-task-create.draft.sql').read_text()]
+    scripts += [(ROOT/'docs/0024_operations_permissions.draft.sql').read_text()]
     proc=subprocess.run([str(BIN/'psql'),'-X','-q','-h','127.0.0.1','-p',PORT,'-U',USER,'-d',DB,'-v','ON_ERROR_STOP=1'],input='\n'.join(scripts),text=True,capture_output=True)
     (OUT/'setup.log').write_text(proc.stderr)
     if proc.returncode: raise RuntimeError('Local migration setup failed')
@@ -51,10 +53,12 @@ def setup():
     sql(f"""INSERT INTO auth.users(id,email,raw_user_meta_data) VALUES
       ({literal(O)},'admin@example.invalid','{{"display_name":"Administradora Sintética"}}'),
       ({literal(H)},'cleaner@example.invalid','{{"display_name":"Ana Sintética"}}'),
+      ({literal(R)},'reception@example.invalid','{{"display_name":"Recepción Sintética"}}'),
+      ({literal(M)},'technician@example.invalid','{{"display_name":"Luis Sintético"}}'),
       ({literal(D)},'supervisor@example.invalid','{{"display_name":"Supervisora Sintética"}}');
       INSERT INTO public.hotels(id,org_owner,key,name,timezone) VALUES ({literal(HOTEL)},{literal(O)},'browser-fixture','Hotel aislado','Europe/Madrid');
       INSERT INTO public.hotel_rooms(hotel_id,number,floor,type,rate) VALUES ({literal(HOTEL)},'101',1,'Doble',100),({literal(HOTEL)},'102',1,'Doble',100);
-      INSERT INTO public.hotel_members(hotel_id,user_id,role) VALUES ({literal(HOTEL)},{literal(H)},'housekeeping'),({literal(HOTEL)},{literal(D)},'director');
+      INSERT INTO public.hotel_members(hotel_id,user_id,role) VALUES ({literal(HOTEL)},{literal(H)},'housekeeping'),({literal(HOTEL)},{literal(D)},'director'),({literal(HOTEL)},{literal(R)},'reception'),({literal(HOTEL)},{literal(M)},'maintenance');
       UPDATE public.hotel_room_operations SET data=jsonb_build_object('number',id,'hk','dirty','oos',false) WHERE hotel_id={literal(HOTEL)};
       INSERT INTO public.hotel_tasks(hotel_id,id,data) VALUES ({literal(HOTEL)},'T-browser',{literal(json.dumps(task))}::jsonb);
       SELECT 'null'::jsonb""")
@@ -141,6 +145,18 @@ async def history(page,event):
     await page.screenshot(path=str(OUT/(event.replace(' ','_')+'.png')))
     await page.get_by_role('button',name='Close',exact=True).click()
 
+MENU={'cleaner':['Mi mundo','Hotel en vivo','Mis habitaciones','Habitaciones','Tareas'],
+ 'technician':['Mi mundo','Hotel en vivo','Mis incidencias','Habitaciones','Tareas'],
+ 'reception':['Mi mundo','Hotel en vivo','Dashboard','Reservas','Habitaciones','Tareas','Huéspedes'],
+ 'supervisor':['Mi mundo','Hotel en vivo','Dashboard','Reservas','Habitaciones','Control','Personal','Tareas','Huéspedes','Configuración'],
+ 'admin':['Mi mundo','Hotel en vivo','Dashboard','Reservas','Habitaciones','Control','Personal','Tareas','Huéspedes','Integraciones','Configuración']}
+async def menu(page,identity):
+    nav=page.get_by_role('navigation').filter(visible=True).filter(has=page.get_by_role('link',name='Tareas',exact=True))
+    await expect(nav.get_by_role('link')).to_have_text([re.compile('^'+re.escape(x)+r'\d*$') for x in MENU[identity]])
+    await page.goto('http://localhost:8080/mensajes',wait_until='domcontentloaded')
+    await expect(page.get_by_text('Sin acceso con este rol',exact=True)).to_be_visible()
+    print('MENU OK, MENSAJES CLOSED:',identity)
+
 async def main():
     page=None
     try:
@@ -184,7 +200,44 @@ async def main():
         await page.reload(wait_until='domcontentloaded')
         await expect(page.get_by_role('button',name='Terminar limpieza',exact=True)).to_be_enabled()
         print('HOUSEKEEPING TASK CREATION OK')
+        await menu(page,'cleaner')
+        await page.goto('http://localhost:8080/',wait_until='domcontentloaded')
+        await expect(page.get_by_role('button').filter(has_text='102').filter(has_text='Limpieza')).to_be_visible()
+        print('CLEANER HOME LISTS REAL WORK OK')
+        # Report an incident: real INSERT policies, connection lost first, then retried.
+        t.reject=True
+        for attempt in ('lost','saved'):
+            await page.get_by_role('button',name='Reportar problema',exact=True).click()
+            dialog=page.get_by_role('dialog',name='Reportar problema',exact=True)
+            await dialog.get_by_role('combobox').first.click()
+            await page.get_by_role('option',name='102',exact=True).click()
+            await dialog.get_by_role('textbox').fill('Grifo que gotea')
+            await dialog.get_by_role('button',name='Crear incidencia',exact=True).click()
+            if attempt=='lost': await expect(page.get_by_text('No se guardó la operación',exact=True)).to_be_visible()
+        await page.goto('http://localhost:8080/hotel?room=102',wait_until='domcontentloaded')
+        await expect(page.get_by_text('Grifo que gotea',exact=True)).to_be_visible()
+        await expect(page.get_by_role('button',name='Empezar reparación',exact=True)).to_have_count(0)
+        await expect(page.get_by_role('button',name='Fuera de servicio',exact=True)).to_have_count(0)
+        n=sql(f"SELECT to_jsonb(count(*)) FROM public.hotel_incidents WHERE hotel_id={literal(HOTEL)}"); assert n==1,n
+        print('CLEANER INCIDENT RETRY RELOAD OK')
         await ctx.close()
+        ctx,page,t=await login(browser,'technician'); await menu(page,'technician')
+        await page.goto('http://localhost:8080/',wait_until='domcontentloaded')
+        await page.get_by_role('button',name='Empezar',exact=True).click()
+        await expect(page.get_by_role('button',name='Resuelto',exact=True)).to_be_enabled()
+        await page.reload(wait_until='domcontentloaded')
+        await page.get_by_role('button',name='Resuelto',exact=True).click()
+        await expect(page.get_by_role('button',name='Resuelto',exact=True)).to_have_count(0)
+        await page.screenshot(path=str(OUT/'technician.png'))
+        await page.goto('http://localhost:8080/hotel?room=101',wait_until='domcontentloaded')
+        await expect(page.get_by_role('button',name='Abrir ficha',exact=True)).to_be_visible()
+        await expect(page.get_by_role('button',name='Aprobar',exact=True)).to_have_count(0)
+        state=sql(f"SELECT jsonb_build_array((SELECT data->>'status' FROM public.hotel_tasks WHERE hotel_id={literal(HOTEL)} AND data->>'dept'='mantenimiento'),(SELECT data->>'status' FROM public.hotel_incidents WHERE hotel_id={literal(HOTEL)}))")
+        assert state==['completada','resuelta'],state
+        print('TECHNICIAN START RELOAD RESOLVE OK'); await ctx.close()
+        ctx,page,t=await login(browser,'reception'); await menu(page,'reception')
+        await go_room(page,'101'); await history(page,'Limpieza finalizada')
+        print('RECEPTION HISTORY OK'); await ctx.close()
         ctx,page,t=await login(browser,'supervisor'); await go_room(page,'101')
         await expect(page.get_by_text('A revisar',exact=True)).to_be_visible()
         await history(page,'Limpieza finalizada')
@@ -192,9 +245,9 @@ async def main():
         await expect(page.get_by_role('button',name='Marcar sucia',exact=True)).to_be_enabled()
         await page.reload(wait_until='domcontentloaded')
         await history(page,'Limpieza aprobada')
-        print('SUPERVISOR APPROVAL OK'); await ctx.close()
+        await menu(page,'supervisor'); print('SUPERVISOR APPROVAL OK'); await ctx.close()
         ctx,page,t=await login(browser,'admin'); await go_room(page,'101')
-        await history(page,'Limpieza aprobada'); print('ADMIN HISTORY OK')
+        await history(page,'Limpieza aprobada'); await menu(page,'admin'); print('ADMIN HISTORY OK')
         await ctx.close(); await browser.close()
         events=sql(f"SELECT coalesce(jsonb_agg(jsonb_build_object('action',action,'actor',actor)),'[]'::jsonb) FROM public.audit_log WHERE hotel_id={literal(HOTEL)} AND entity_key='T-browser'")
         assert [e['action'] for e in events].count('cleaning_finish')==1

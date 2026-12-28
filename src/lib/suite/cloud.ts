@@ -120,7 +120,7 @@ export interface CleaningEvent {
 /** Existing audit_log; hotel permissions apply to each request. No invented legacy history. */
 export async function cleaningHistory(hotelId: string, number: string): Promise<CleaningEvent[]> {
   const { data, error } = await supabase.from("audit_log").select("id, at, actor, action, before, after")
-    .eq("hotel_id", hotelId).eq("entity", "hotel_tasks").eq("after->>room", number)
+    .eq("hotel_id", hotelId).eq("entity", "hotel_tasks").eq("after->>dept", "housekeeping").eq("after->>room", number)
     .order("at", { ascending: false }).order("id", { ascending: false }).limit(50);
   if (error) throw new Error("No se pudo consultar el historial de limpieza. Vuelve a intentarlo.");
   return (data ?? []) as unknown as CleaningEvent[];

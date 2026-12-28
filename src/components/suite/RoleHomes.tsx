@@ -11,16 +11,16 @@ import { taskDayLabel } from "@/lib/suite/task-date";
 const prioRank = { urgente: 0, alta: 1, media: 2, baja: 3 } as const;
 
 export function HousekeepingHome() {
-  const { s, actions, roomState, isDemo, today } = useSuite();
+  const { s, actions, roomState, isDemo, today, user } = useSuite();
   const [open, setOpen] = useState<string | null>(null);
   const [report, setReport] = useState(false);
-  const mine = s.tasks.filter((t) => t.dept === "housekeeping" && t.assignee === "María López")
+  const mine = s.tasks.filter((t) => t.dept === "housekeeping" && (!isDemo || t.assignee === "María López"))
     .sort((a, b) => (a.status === "completada" ? 1 : 0) - (b.status === "completada" ? 1 : 0) || prioRank[a.priority] - prioRank[b.priority]);
   const t = mine.find((x) => x.id === open);
   const pending = mine.filter((x) => x.status !== "completada");
   return (
     <div className="mx-auto max-w-3xl">
-      <PageHeader title="Mis habitaciones" sub={`Hola María · ${pending.length} pendientes`}
+      <PageHeader title="Mis habitaciones" sub={`Hola ${isDemo ? "María" : user?.name ?? ""} · ${pending.length} pendientes`}
         right={<Button variant="outline" onClick={() => setReport(true)}><AlertTriangle className="mr-1.5 h-4 w-4" />Reportar problema</Button>} />
       <div className="grid gap-3 sm:grid-cols-2">
         {mine.map((x) => (
@@ -81,14 +81,14 @@ function TaskSheet({ task, onClose, onStart, onFinish, startLabel, finishLabel, 
 }
 
 export function MaintenanceHome() {
-  const { s, actions, isDemo, today } = useSuite();
+  const { s, actions, isDemo, today, user, cloud } = useSuite();
   const [open, setOpen] = useState<string | null>(null);
   const mine = s.tasks.filter((t) => t.dept === "mantenimiento")
     .sort((a, b) => (a.status === "completada" ? 1 : 0) - (b.status === "completada" ? 1 : 0) || prioRank[a.priority] - prioRank[b.priority]);
   const t = mine.find((x) => x.id === open);
   return (
     <div className="mx-auto max-w-3xl">
-      <PageHeader title="Mis incidencias" sub={`Hola Carlos · ${mine.filter((x) => x.status !== "completada").length} abiertas`} />
+      <PageHeader title="Mis incidencias" sub={`Hola ${isDemo ? "Carlos" : user?.name ?? ""} · ${mine.filter((x) => x.status !== "completada").length} abiertas`} />
       <div className="grid gap-3">
         {mine.map((x) => {
           const inc = s.incidents.find((i) => i.id === x.incidentId);
@@ -104,8 +104,8 @@ export function MaintenanceHome() {
                   </div>
                 </div>
                 <div className="col-span-2 flex gap-2 sm:col-span-1">
-                  {x.status === "pendiente" && <Button onClick={() => actions.startTask(x.id)}><Wrench className="mr-1.5 h-4 w-4" />Empezar</Button>}
-                  {x.status === "en_proceso" && <Button onClick={() => actions.finishTask(x.id)}><CheckCircle2 className="mr-1.5 h-4 w-4" />Resuelto</Button>}
+                  {x.status === "pendiente" && <Button disabled={cloud === "pending"} onClick={() => actions.startTask(x.id)}><Wrench className="mr-1.5 h-4 w-4" />Empezar</Button>}
+                  {x.status === "en_proceso" && <Button disabled={cloud === "pending"} onClick={() => actions.finishTask(x.id)}><CheckCircle2 className="mr-1.5 h-4 w-4" />Resuelto</Button>}
                   <Button variant="ghost" onClick={() => setOpen(x.id)}>Detalle</Button>
                 </div>
               </div>

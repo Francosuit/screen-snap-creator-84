@@ -1,3 +1,4 @@
+import { canClean, canOperateTask, canRunDesk } from "@/lib/suite/staff-access";
 import { useEffect, useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { AlertTriangle, LogIn, LogOut, Play, CheckCircle2, Sparkles, Ban, Plus, Globe2, Wrench, MapPin, Pencil } from "lucide-react";
@@ -134,21 +135,21 @@ function RoomPanel({ num, onClose, onFloor }: { num: string; onClose: () => void
 
       <div className="grid gap-2 p-5">
         {cloud === "pending" && <p role="status" className="text-sm">Guardando limpieza… espera la confirmación.</p>}
-        {occ && <Button onClick={() => actions.checkOut(occ.id)}><LogOut className="mr-1.5 h-4 w-4" />Hacer check-out · {guest(occ.guestId).name}</Button>}
-        {!occ && next && next.inDay === today && <Button disabled={!["ready", "arrival"].includes(st)} onClick={() => actions.checkIn(next.id)}><LogIn className="mr-1.5 h-4 w-4" />Hacer check-in · {guest(next.guestId).name}</Button>}
+        {occ && canRunDesk(s.role) && <Button onClick={() => actions.checkOut(occ.id)}><LogOut className="mr-1.5 h-4 w-4" />Hacer check-out · {guest(occ.guestId).name}</Button>}
+        {!occ && next && next.inDay === today && canRunDesk(s.role) && <Button disabled={!["ready", "arrival"].includes(st)} onClick={() => actions.checkIn(next.id)}><LogIn className="mr-1.5 h-4 w-4" />Hacer check-in · {guest(next.guestId).name}</Button>}
         {(() => { const c = s.tasks.find((t) => t.room === num && t.dept === "housekeeping" && t.status === "en_proceso" && t.startedIso);
           return c?.startedIso ? <div className="rounded-lg border p-3 text-sm"><div className="flex items-center justify-between"><span>Limpieza en curso</span><CleaningTimer startIso={c.startedIso} /></div><div className="text-xs text-muted-foreground">Inicio {hotelTime(c.startedIso, timeZone)} · {c.cleanedBy}</div></div> : null; })()}
-        {st === "dirty" && room.hk !== "inspect" && <Button variant="secondary" disabled={cloud === "pending"} onClick={() => actions.roomOp(num, "start")}><Play className="mr-1.5 h-4 w-4" />Iniciar limpieza</Button>}
-        {st === "cleaning" && <Button variant="secondary" disabled={cloud === "pending"} onClick={() => actions.roomOp(num, "finish")}><CheckCircle2 className="mr-1.5 h-4 w-4" />Terminar limpieza</Button>}
-        {room.hk === "inspect" && !occ && <div className="grid gap-2 rounded-lg border p-3">
+        {st === "dirty" && room.hk !== "inspect" && canClean(s.role) && <Button variant="secondary" disabled={cloud === "pending"} onClick={() => actions.roomOp(num, "start")}><Play className="mr-1.5 h-4 w-4" />Iniciar limpieza</Button>}
+        {st === "cleaning" && canClean(s.role) && <Button variant="secondary" disabled={cloud === "pending"} onClick={() => actions.roomOp(num, "finish")}><CheckCircle2 className="mr-1.5 h-4 w-4" />Terminar limpieza</Button>}
+        {room.hk === "inspect" && !occ && canClean(s.role) && <div className="grid gap-2 rounded-lg border p-3">
           <div className="text-sm font-medium">A revisar</div>
           <input className="rounded-md border bg-background px-2 py-1.5 text-sm" placeholder="Motivo si se devuelve (opcional)" value={returnNote} onChange={(e) => setReturnNote(e.target.value)} />
           <div className="grid grid-cols-2 gap-2"><Button disabled={cloud === "pending"} onClick={() => actions.roomOp(num, "approve")}>Aprobar</Button><Button variant="outline" disabled={cloud === "pending"} onClick={() => { actions.roomOp(num, "return", returnNote); setReturnNote(""); }}>Devolver</Button></div>
         </div>}
-        {(st === "ready" || st === "arrival") && <Button variant="outline" disabled={cloud === "pending"} onClick={() => actions.roomOp(num, "dirty")}><Sparkles className="mr-1.5 h-4 w-4" />Marcar sucia</Button>}
+        {(st === "ready" || st === "arrival") && canClean(s.role) && <Button variant="outline" disabled={cloud === "pending"} onClick={() => actions.roomOp(num, "dirty")}><Sparkles className="mr-1.5 h-4 w-4" />Marcar sucia</Button>}
         <div className="grid grid-cols-2 gap-2">
           <Button variant="outline" size="sm" onClick={() => setReport(true)}><AlertTriangle className="mr-1.5 h-3.5 w-3.5" />Incidencia</Button>
-          <Button variant="outline" size="sm" disabled={!!occ} onClick={() => actions.roomOp(num, "oos")}><Ban className="mr-1.5 h-3.5 w-3.5" />{room.oos ? "Poner en servicio" : "Fuera de servicio"}</Button>
+          {canRunDesk(s.role) && <Button variant="outline" size="sm" disabled={!!occ} onClick={() => actions.roomOp(num, "oos")}><Ban className="mr-1.5 h-3.5 w-3.5" />{room.oos ? "Poner en servicio" : "Fuera de servicio"}</Button>}
         </div>
       </div>
 
@@ -183,7 +184,7 @@ function IncidentCard({ id }: { id: string }) {
   if (!i) return null;
   const ph = techPhase(i);
   const steps: [string, string | undefined][] = [
-    [`Creada · ${i.reporter}`, i.createdAt], [`Asignada a ${i.assignee}`, i.createdAt],
+    [`Creada · ${i.reporter}`, i.createdAt], [i.assignee ? `Asignada a ${i.assignee}` : "Sin responsable asignado", i.assignee ? i.createdAt : undefined],
     ["Técnico sale de la base", i.startedAt], ["Técnico llega a la habitación", i.arrivedAt], ["Resuelta y cerrada", i.resolvedAt],
   ];
   return (
@@ -202,9 +203,9 @@ function IncidentCard({ id }: { id: string }) {
           </li>
         ))}
       </ol>
-      {ph !== "done" && i.taskId && (
+      {ph !== "done" && i.taskId && canOperateTask(s.role, "mantenimiento") && (
         <div className="mt-3">
-           {ph === "base" && <Button size="sm" className="w-full" onClick={() => { if (i.taskId) actions.startTask(i.taskId); }}><MapPin className="mr-1.5 h-3.5 w-3.5" />Enviar a {i.assignee.split(" ")[0]}</Button>}
+           {ph === "base" && <Button size="sm" className="w-full" onClick={() => { if (i.taskId) actions.startTask(i.taskId); }}><MapPin className="mr-1.5 h-3.5 w-3.5" />{i.assignee ? `Enviar a ${i.assignee.split(" ")[0]}` : "Empezar reparación"}</Button>}
           {ph === "route" && <Button size="sm" className="w-full" onClick={() => actions.arriveIncident(i.id)}>Marcar llegada del técnico</Button>}
            {ph === "onsite" && <Button size="sm" className="w-full" onClick={() => { if (i.taskId) actions.finishTask(i.taskId); }}><CheckCircle2 className="mr-1.5 h-3.5 w-3.5" />Cerrar incidencia</Button>}
         </div>

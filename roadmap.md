@@ -10,11 +10,15 @@
 - [x] Ejecutar suite completa, tipos, revisión de cambios y guardar una versión identificable (no declarar estable si falla).
 
 ## Cierre del producto — auditoría del 28/12/2026 (solo lectura, 318/318 en aislado)
-- [ ] P0: unificar en una migración 0024, permiso de tareas de limpieza e incidencias (dos borradores alteran la misma política) y probarla.
-- [ ] P0: aplicarla con la retirada de privilegios de visitantes — espera autorización de Franco.
-- [ ] P0: ocultar o hacer real Mensajes; registro de pagos y saldo al salir — espera decisión de Franco.
-- [ ] P0: día completo con una cuenta por puesto en Validación P0.
-- [ ] P1: dependencias con avisos, título móvil de Hotel digital, CodeQL/Dependabot/Secret Scanning.
+- [x] P0: permisos de limpieza, averías e historial unificados en `docs/0024_operations_permissions.draft.sql` y probados (326/326 y navegador).
+- [x] P0: Mensajes oculto en hoteles reales; el código y la demo se conservan.
+- [ ] P0: aplicar 0024 a la base real, junto con la retirada de privilegios de visitantes — espera autorización de Franco. Hasta entonces limpieza no puede reportar averías.
+- [ ] P0: día completo con una cuenta real por puesto en Validación P0 (tras aplicar 0024).
+- [ ] P1: registro mínimo de pagos por reserva (total, cobrado, saldo) — propuesto; el piloto va sin caja.
+- [ ] P1: pantalla para crear y asignar tareas a una persona (la base ya lo permite a dirección y recepción).
+- [x] P1: dependencias con avisos actualizadas; CI, CodeQL y Dependabot preparados en `.github/`.
+- [ ] P1: comprobar la primera ejecución en GitHub y activar Secret Scanning (ajustes del propietario).
+- [ ] P1: título móvil de Hotel digital.
 
 ## Fuera del alcance actual
 - SQL de privilegios anon y tareas: conservar probado, no desplegar.

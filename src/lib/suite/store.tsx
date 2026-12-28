@@ -2,7 +2,7 @@ import { visibleHotels, sameIdentity } from "./isolation";
 import { planLimitMessage } from "./plans";
 import { authTimeout, signupResult, type SignupResult } from "./auth-flow";
 export { visibleHotels } from "./isolation";
-import { effectiveNav } from "./staff-access";
+import { liveNav, effectiveNav } from "./staff-access";
 import { loadConfig, overlayHotel, myMemberships, saveRoomConfig, saveHotelTimezone, persistHotelTimezones, type CloudConfig, type HotelRole } from "./cloud";
 import { canEditRoom } from "./room-permissions";
 import { loadOperations, saveOperations, operationChanges, overlayOperations } from './operations';
@@ -308,7 +308,7 @@ function useSuiteState() {
   const record = config?.hotels.find((h) => h.key === hotel.id && !h.archived);
   const memberRole = record ? record.org_owner === uid ? "owner" : memberships.find((m) => m.hotel_id === record.id)?.role : undefined;
   const membership = record && memberRole !== "owner" ? memberships.find((m) => m.hotel_id === record.id) : undefined;
-  const navAccess = membership ? effectiveNav(NAV_ACCESS[membership.role], membership.role, membership.modules) : uid && record && !memberRole ? [] : NAV_ACCESS[memberRole ?? root.role];
+  const navAccess = liveNav(membership ? effectiveNav(NAV_ACCESS[membership.role], membership.role, membership.modules) : uid && record && !memberRole ? [] : NAV_ACCESS[memberRole ?? root.role], !!uid);
   const canEditRoomConfig = record ? canEditRoom(memberRole) : !uid && !hotel.owner && canEditRoom(root.role);
   const canEditHotelConfig = record ? canEditRoom(memberRole) : !uid && canEditRoom(root.role);
   const s: State = useMemo(() => {
@@ -509,7 +509,8 @@ function useSuiteState() {
             ...p,
             reservations: p.reservations.map((x) => (x.id === resId ? withEvent(syncReservationCalendar({ ...x, stay: "finished", outDay: Math.min(x.outDay, T) }), { at: fmtClock(actionClock(p)), day: T, actor, text: `Check-out de habitación ${x.room}` }) : x)),
             guests: p.guests.map((g) => (g.id === r.guestId ? { ...g, messaging: false } : g)),
-            rooms: p.rooms.map((x) => (x.number === r.room ? { ...x, hk: "dirty" } : x)),
+            // A cleaning already running keeps its own cycle; the check-out must not be refused because of it.
+            rooms: p.rooms.map((x) => (x.number === r.room ? { ...x, hk: x.hk === "cleaning" && p.tasks.some((t) => t.room === r.room && t.dept === "housekeeping" && t.status === "en_proceso") ? "cleaning" : "dirty" } : x)),
             tasks: p.tasks.some(t => t.room === r.room && t.dept === "housekeeping" && t.status !== "completada") ? p.tasks : [task, ...p.tasks],
           };
           n = push(n, [

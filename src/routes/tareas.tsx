@@ -6,6 +6,7 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useSuite } from "@/lib/suite/store";
 import { Card, PageHeader, PrioPill, TaskPill } from "@/components/suite/ui";
 import { ReportIssueDialog } from "@/components/suite/panels";
+import { canOperateTask } from "@/lib/suite/staff-access";
 import { taskDayLabel } from "@/lib/suite/task-date";
 import { CleaningTimer } from "@/components/suite/CleaningTimer";
 
@@ -86,8 +87,8 @@ function Tareas() {
                 {t.comments && <div className="mt-1 text-sm text-muted-foreground">{t.comments}</div>}
               </div>
               <div className="flex gap-2">
-                {t.status === "pendiente" && <Button size="sm" disabled={cloud === "pending"} onClick={() => actions.startTask(t.id)}>{t.dept === "housekeeping" ? "Empezar limpieza" : "Empezar"}</Button>}
-                {t.status === "en_proceso" && <Button size="sm" disabled={cloud === "pending"} onClick={() => actions.finishTask(t.id)}>{t.dept === "housekeeping" ? "Finalizar limpieza" : "Resuelto"}</Button>}
+                {t.status === "pendiente" && canOperateTask(s.role, t.dept) && <Button size="sm" disabled={cloud === "pending"} onClick={() => actions.startTask(t.id)}>{t.dept === "housekeeping" ? "Empezar limpieza" : "Empezar"}</Button>}
+                {t.status === "en_proceso" && canOperateTask(s.role, t.dept) && <Button size="sm" disabled={cloud === "pending"} onClick={() => actions.finishTask(t.id)}>{t.dept === "housekeeping" ? "Finalizar limpieza" : "Resuelto"}</Button>}
               </div>
             </div>
           </Card>

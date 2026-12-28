@@ -22,7 +22,7 @@ export const channelRevision = z.object({
   // The channel's own property id; routing to a hotel comes only from the backend binding.
   property_id: externalCode,
   revision_type: z.enum(['created', 'modified', 'cancelled', 'no_show', 'confirmed', 'requested', 'approved']),
-  payload: z.record(z.unknown()), created_at: z.string().datetime({ offset: true }),
+  payload: z.record(z.string(), z.unknown()), created_at: z.string().datetime({ offset: true }),
 });
 export type ChannelRevision = z.infer<typeof channelRevision>;
 

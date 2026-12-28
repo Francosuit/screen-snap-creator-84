@@ -1,4 +1,6 @@
 -- 0024 DRAFT: local validation only. Never applied to production in this phase.
+-- Single consolidated change for housekeeping AND maintenance: creation permissions, cycles, incidents, history.
+-- It replaces the two earlier drafts that altered the same hotel_tasks policy.
 -- Additive to 0023; keeps suite_apply_operations, its hotel lock, CAS and RLS.
 -- Existing historical rows remain untouched. audit_log is the existing immutable history.
 CREATE FUNCTION public.suite_cleaning_integrity() RETURNS trigger
@@ -77,6 +79,45 @@ REVOKE ALL ON FUNCTION public.suite_cleaning_integrity() FROM PUBLIC,anon,authen
 CREATE TRIGGER cleaning_integrity BEFORE INSERT OR UPDATE ON public.hotel_tasks
 FOR EACH ROW EXECUTE FUNCTION public.suite_cleaning_integrity();
 
+-- Maintenance keeps its own cycle: started before finished, never reopened, never moved to another room or department.
+CREATE FUNCTION public.suite_maintenance_integrity() RETURNS trigger
+LANGUAGE plpgsql SET search_path=public AS $$
+DECLARE prior text; next_status text;
+BEGIN
+  IF auth.uid() IS NULL THEN RETURN NEW; END IF;
+  IF TG_OP='UPDATE' AND OLD.data->>'dept'='mantenimiento' AND
+     (NEW.data->'dept',NEW.data->'room',NEW.data->'incidentId') IS DISTINCT FROM (OLD.data->'dept',OLD.data->'room',OLD.data->'incidentId') THEN
+    RAISE EXCEPTION 'Maintenance task identity is immutable' USING ERRCODE='23514';
+  END IF;
+  IF NEW.data->>'dept' IS DISTINCT FROM 'mantenimiento' THEN RETURN NEW; END IF;
+  prior=CASE WHEN TG_OP='UPDATE' THEN OLD.data->>'status' ELSE NULL END; next_status=NEW.data->>'status';
+  IF TG_OP='INSERT' AND next_status<>'pendiente' THEN RAISE EXCEPTION 'Maintenance starts as pending' USING ERRCODE='23514'; END IF;
+  IF TG_OP='UPDATE' AND next_status IS DISTINCT FROM prior AND NOT (
+    (prior='pendiente' AND next_status IN ('en_proceso','bloqueada')) OR (prior='bloqueada' AND next_status='pendiente') OR
+    (prior='en_proceso' AND next_status='completada')) THEN RAISE EXCEPTION 'Invalid maintenance transition' USING ERRCODE='23514'; END IF;
+  IF next_status='en_proceso' AND COALESCE(NEW.data->>'startedAt','')='' OR
+     next_status='completada' AND prior IS DISTINCT FROM 'completada' AND COALESCE(NEW.data->>'endedAt','')='' THEN
+    RAISE EXCEPTION 'Maintenance time required' USING ERRCODE='23514'; END IF;
+  IF prior='completada' AND (NEW.data->'startedAt',NEW.data->'endedAt') IS DISTINCT FROM (OLD.data->'startedAt',OLD.data->'endedAt') THEN
+    RAISE EXCEPTION 'Maintenance finish is immutable' USING ERRCODE='23514'; END IF;
+  RETURN NEW;
+END $$;
+REVOKE ALL ON FUNCTION public.suite_maintenance_integrity() FROM PUBLIC,anon,authenticated;
+CREATE TRIGGER maintenance_integrity BEFORE INSERT OR UPDATE ON public.hotel_tasks
+FOR EACH ROW EXECUTE FUNCTION public.suite_maintenance_integrity();
+
+-- One creation policy. Management and reception: any task. Each operating department: its own.
+-- Any member with Tareas: only the pending maintenance task of the incident reported in the same batch
+-- (suite_apply_operations verifies that the incident really exists and points back to the task).
+ALTER POLICY operational_insert ON public.hotel_tasks TO authenticated WITH CHECK (
+  public.suite_can_access(hotel_id,'tareas') AND (
+    public.has_hotel_role(hotel_id,(select auth.uid()),ARRAY['owner','director','reception']::public.hotel_role[])
+    OR (data->>'dept'='mantenimiento' AND public.has_hotel_role(hotel_id,(select auth.uid()),ARRAY['maintenance']::public.hotel_role[]))
+    OR (data->>'dept'='housekeeping' AND public.has_hotel_role(hotel_id,(select auth.uid()),ARRAY['housekeeping']::public.hotel_role[]))
+    OR (data->>'dept'='mantenimiento' AND data->>'status'='pendiente' AND COALESCE(data->>'incidentId','')<>'' AND public.is_hotel_member(hotel_id,(select auth.uid())))
+  )
+);
+
 -- Room transitions must be backed by the corresponding persisted task in the same atomic batch.
 CREATE FUNCTION public.suite_cleaning_room_integrity() RETURNS trigger
 LANGUAGE plpgsql SET search_path=public AS $$
@@ -106,35 +147,49 @@ CREATE TRIGGER cleaning_room_integrity BEFORE UPDATE ON public.hotel_room_operat
 FOR EACH ROW EXECUTE FUNCTION public.suite_cleaning_room_integrity();
 
 -- Keep one history table; actor is the verified caller, never a name supplied by the browser.
-CREATE FUNCTION public.suite_cleaning_audit() RETURNS trigger
+CREATE FUNCTION public.suite_operations_audit() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=public AS $$
-DECLARE event_type text;
+DECLARE event_type text; o jsonb; n jsonb; prefix text;
 BEGIN
-  IF NEW.data->>'dept' IS DISTINCT FROM 'housekeeping' THEN RETURN NEW; END IF;
-  IF TG_OP='UPDATE' AND NEW.data=OLD.data THEN RETURN NEW; END IF;
-  event_type=CASE
-    WHEN TG_OP='INSERT' AND NEW.data->>'status'='en_proceso' THEN 'cleaning_start'
-    WHEN TG_OP='INSERT' THEN 'cleaning_created'
-    WHEN NEW.data->>'status'='en_proceso' AND OLD.data->>'status'<>'en_proceso' THEN 'cleaning_start'
-    WHEN NEW.data->>'status'='completada' AND OLD.data->>'status'<>'completada' THEN 'cleaning_finish'
-    WHEN NEW.data ? 'approvedIso' AND NOT OLD.data ? 'approvedIso' THEN 'cleaning_approve'
-    WHEN NEW.data ? 'returnedIso' AND NOT OLD.data ? 'returnedIso' THEN 'cleaning_return'
-    ELSE 'cleaning_update' END;
+  o=CASE WHEN TG_OP<>'INSERT' THEN OLD.data END; n=CASE WHEN TG_OP<>'DELETE' THEN NEW.data END;
+  IF TG_OP='UPDATE' AND n=o THEN RETURN NULL; END IF;
+  IF TG_TABLE_NAME='hotel_incidents' THEN
+    event_type=CASE WHEN TG_OP='DELETE' THEN 'incident_deleted' WHEN TG_OP='INSERT' THEN 'incident_reported'
+      WHEN n->>'status'='en_proceso' AND o->>'status'<>'en_proceso' THEN 'incident_start'
+      WHEN n->>'status'='resuelta' AND o->>'status'<>'resuelta' THEN 'incident_resolved' ELSE 'incident_update' END;
+  ELSE
+    prefix=CASE COALESCE(n,o)->>'dept' WHEN 'housekeeping' THEN 'cleaning' WHEN 'mantenimiento' THEN 'maintenance' ELSE 'task' END;
+    event_type=prefix||CASE
+      WHEN TG_OP='DELETE' THEN '_deleted'
+      WHEN TG_OP='INSERT' AND n->>'status'='en_proceso' THEN '_start'
+      WHEN TG_OP='INSERT' THEN '_created'
+      WHEN n->>'status'='en_proceso' AND o->>'status'<>'en_proceso' THEN '_start'
+      WHEN n->>'status'='completada' AND o->>'status'<>'completada' THEN '_finish'
+      WHEN n ? 'approvedIso' AND NOT o ? 'approvedIso' THEN '_approve'
+      WHEN n ? 'returnedIso' AND NOT o ? 'returnedIso' THEN '_return'
+      ELSE '_update' END;
+  END IF;
   INSERT INTO public.audit_log(hotel_id,actor,entity,entity_key,action,before,after)
-  VALUES(NEW.hotel_id,auth.uid(),'hotel_tasks',NEW.id,event_type,
-         CASE WHEN TG_OP='UPDATE' THEN OLD.data END,NEW.data);
-  RETURN NEW;
+  VALUES(CASE WHEN TG_OP='DELETE' THEN OLD.hotel_id ELSE NEW.hotel_id END,auth.uid(),TG_TABLE_NAME,
+         CASE WHEN TG_OP='DELETE' THEN OLD.id ELSE NEW.id END,event_type,o,n);
+  RETURN NULL;
 END $$;
-REVOKE ALL ON FUNCTION public.suite_cleaning_audit() FROM PUBLIC,anon,authenticated;
-CREATE TRIGGER cleaning_audit AFTER INSERT OR UPDATE ON public.hotel_tasks
-FOR EACH ROW EXECUTE FUNCTION public.suite_cleaning_audit();
+REVOKE ALL ON FUNCTION public.suite_operations_audit() FROM PUBLIC,anon,authenticated;
+CREATE TRIGGER operations_audit AFTER INSERT OR UPDATE OR DELETE ON public.hotel_tasks
+FOR EACH ROW EXECUTE FUNCTION public.suite_operations_audit();
+CREATE TRIGGER operations_audit AFTER INSERT OR UPDATE OR DELETE ON public.hotel_incidents
+FOR EACH ROW EXECUTE FUNCTION public.suite_operations_audit();
 REVOKE INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER ON public.audit_log FROM PUBLIC,anon,authenticated;
-CREATE POLICY cleaning_audit_read ON public.audit_log FOR SELECT TO authenticated USING (
-  entity='hotel_tasks' AND public.suite_can_access(hotel_id,'tareas') AND
-  public.has_hotel_role(hotel_id,(select auth.uid()),ARRAY['housekeeping']::public.hotel_role[])
+-- Owner and director already read everything (audit_read). Reception reads operations; each department only its own.
+CREATE POLICY operations_audit_read ON public.audit_log FOR SELECT TO authenticated USING (
+  entity IN ('hotel_tasks','hotel_incidents') AND public.suite_can_access(hotel_id,'tareas') AND (
+    public.has_hotel_role(hotel_id,(select auth.uid()),ARRAY['reception']::public.hotel_role[])
+    OR (entity='hotel_tasks' AND COALESCE(after,before)->>'dept'='housekeeping' AND public.has_hotel_role(hotel_id,(select auth.uid()),ARRAY['housekeeping']::public.hotel_role[]))
+    OR ((entity='hotel_incidents' OR COALESCE(after,before)->>'dept'='mantenimiento') AND public.has_hotel_role(hotel_id,(select auth.uid()),ARRAY['maintenance']::public.hotel_role[]))
+  )
 );
-CREATE INDEX audit_cleaning_history ON public.audit_log(hotel_id,entity,(after->>'room'),at DESC,id DESC)
-WHERE entity='hotel_tasks';
+CREATE INDEX audit_operations_history ON public.audit_log(hotel_id,entity,(after->>'room'),at DESC,id DESC)
+WHERE entity IN ('hotel_tasks','hotel_incidents');
 
 -- Same invoker authorization, bounds, hotel lock, row locks and CAS; final consistency check only.
 CREATE OR REPLACE FUNCTION public.suite_apply_operations(_hotel uuid,_changes jsonb) RETURNS void LANGUAGE plpgsql SECURITY INVOKER SET search_path=public AS $$
@@ -170,4 +225,17 @@ AND (value->'before' IS NULL OR value->'before'='null'::jsonb OR
       AND r.data->>'hk'=CASE WHEN current_data->>'status'='en_proceso' THEN 'cleaning'
         WHEN current_data ? 'approvedIso' THEN 'clean' WHEN current_data ? 'returnedIso' THEN 'dirty' ELSE 'inspect' END
   ) THEN RAISE EXCEPTION 'Save cleaning task and room together' USING ERRCODE='23514'; END IF;
+END LOOP;
+-- An incident and its maintenance task always agree: same room, linked both ways, same phase.
+FOR c IN SELECT value FROM jsonb_array_elements(_changes)
+WHERE value->>'entity' IN ('tasks','incidents') AND COALESCE(value->'after','null'::jsonb)<>'null'::jsonb
+AND value->'after'->'status' IS DISTINCT FROM value->'before'->'status'
+AND (value->>'entity'='incidents' OR (value->'after'->>'dept'='mantenimiento' AND COALESCE(value->'after'->>'incidentId','')<>'')) LOOP
+  current_data=c->'after';
+  IF current_data->>'status'<>'bloqueada' AND NOT EXISTS (
+    SELECT 1 FROM public.hotel_tasks t JOIN public.hotel_incidents i ON i.hotel_id=t.hotel_id AND i.id=t.data->>'incidentId' AND i.data->>'taskId'=t.id
+    WHERE t.hotel_id=_hotel AND t.data->>'room'=i.data->>'room' AND t.data->>'dept'='mantenimiento'
+      AND CASE WHEN c->>'entity'='tasks' THEN t.id ELSE i.id END=c->>'id'
+      AND i.data->>'status'=CASE t.data->>'status' WHEN 'en_proceso' THEN 'en_proceso' WHEN 'completada' THEN 'resuelta' ELSE 'abierta' END
+  ) THEN RAISE EXCEPTION 'Save incident and maintenance task together' USING ERRCODE='23514'; END IF;
 END LOOP; END $$;

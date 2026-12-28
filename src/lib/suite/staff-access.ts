@@ -30,3 +30,17 @@ export function effectiveNav(roleNav: string[], role: HotelRole, modules: string
   const allowed = new Set<string>(clampModules(role, modules));
   return roleNav.filter((p) => { const m = moduleOfPath(p); return m === null || allowed.has(m); });
 }
+
+/** Modules whose screen only holds sample content: visible in the demo, never in a real hotel. */
+const DEMO_ONLY: readonly string[] = ["mensajes"];
+export const isDemoOnly = (m: string) => DEMO_ONLY.includes(m);
+export const liveNav = (nav: string[], real: boolean) => (real ? nav.filter((p) => !isDemoOnly(p.slice(1))) : nav);
+
+/** Which buttons a role is offered. Mirrors the database policies, which remain the actual protection. */
+export const canRunDesk = (role: string) => role === "owner" || role === "director" || role === "reception";
+export const canClean = (role: string) => canRunDesk(role) || role === "housekeeping";
+export const canOperateTask = (role: string, dept: string) =>
+  role === "owner" || role === "director" ||
+  (role === "reception" && dept !== "mantenimiento") ||
+  (role === "housekeeping" && dept === "housekeeping") ||
+  (role === "maintenance" && dept === "mantenimiento");

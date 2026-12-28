@@ -7,7 +7,7 @@ import { Card, Pill, SectionTitle } from "@/components/suite/ui";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { CheckCircle2, Copy, Share2, UserPlus } from "lucide-react";
 import { ROLE_LABELS, STAFF_ROLES, type HotelRole } from "@/lib/suite/cloud";
-import { MODULE_LABELS, ROLE_MODULES, clampModules } from "@/lib/suite/staff-access";
+import { MODULE_LABELS, ROLE_MODULES, clampModules, isDemoOnly } from "@/lib/suite/staff-access";
 
 interface Invite { email: string; role: HotelRole; full_name: string; position: string; modules: string[] | null; token: string; expires_at: string; revoked_at: string | null; accepted_at: string | null }
 const inviteLink = (t: string) => `${window.location.origin}/invitacion?token=${t}`;
@@ -39,8 +39,8 @@ function useCloudHotelId(key: string) { const { hotel } = useCloudHotel(key); re
 
 /** Module checkboxes limited to what the role may ever reach (the database clamps the same way) */
 function ModulePicker({ role, value, onChange }: { role: HotelRole; value: string[] | null; onChange: (v: string[] | null) => void }) {
-  const all = ROLE_MODULES[role];
-  const cur = value ? clampModules(role, value) : all;
+  const all = ROLE_MODULES[role].filter((m) => !isDemoOnly(m));
+  const cur = value ? clampModules(role, value).filter((m) => !isDemoOnly(m)) : all;
   return (
     <div className="flex flex-wrap gap-1.5">
       {all.map((m) => {

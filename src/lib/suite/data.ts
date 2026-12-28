@@ -83,6 +83,7 @@ export interface Reservation {
 }
 export interface Task {
   id: string; title: string; room: string; assignee: string; dept: Dept; priority: Priority;
+  assigneeId?: string; cleanedByUserId?: string; approvedByUserId?: string; returnedByUserId?: string;
   day: number; deadline: string; status: TaskStatus; comments: string; nextCheckIn?: string | undefined;
   /** Absolute task date; offsets remain stored for compatibility and rollback. */
   taskDate?: string;

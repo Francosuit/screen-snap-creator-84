@@ -151,6 +151,12 @@ export function ReservationSheet({ resId, onClose }: { resId: string | null; onC
               {r.outDay > r.inDay && <Row k="Tarifa media / noche" v={eur(r.amount / (r.outDay - r.inDay))} />}
               {r.outDay > r.inDay && <Row k="Desglose por noche" v={<span className="text-right text-xs">{Array.from({ length: r.outDay - r.inDay }, (_, i) => `${dateLabel(r.inDay + i)}: ${eur(r.amount / (r.outDay - r.inDay))}`).join(" · ")}<br /><span className="text-muted-foreground">Tarifa única guardada para toda la estancia</span></span>} />}
             </Section>
+            <Section title="Registro económico">
+              <Row k="Pagos recibidos" v="Sin registro de pagos" />
+              <Row k="Saldo pendiente" v="No determinable sin pagos registrados" />
+              <Row k="Estado de cobro" v="No verificado" />
+              <p className="py-2 text-xs text-muted-foreground">El importe de la reserva no acredita un pago. Check-in y check-out no marcan la reserva como cobrada.</p>
+            </Section>
             <Section title="Notas"><p className="py-2 text-sm">{r.notes || g.notes || "—"}</p></Section>
             <div className="px-6 pb-2"><Link to="/hotel" search={{ room: r.room }} onClick={onClose} className="inline-flex w-full items-center justify-center rounded-md border px-3 py-2 text-sm font-medium hover:bg-accent">Localizar habitación {r.room} en Mi mundo</Link></div>
             <Section title="Historial de la reserva">

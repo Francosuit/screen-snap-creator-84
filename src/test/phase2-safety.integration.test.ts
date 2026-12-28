@@ -482,4 +482,64 @@ suite('Phase 2 local safety, production schema and narrow drafts', () => {
     await as(s, R); await apply(s, hotel, [row('reservations', 'R1', stay, { ...stay, stay: 'finished' })]);
     await as(s, H); await apply(s, hotel, [change(running, finished), roomChange({ ...dirty, hk: 'cleaning' }, { ...dirty, hk: 'inspect' })]);
   }));
+  it('housekeeping cannot review any cycle; management cannot review its own verified start', async () => fixture(async (s, hotel) => {
+    await as(s,D);
+    await apply(s,hotel,[change(task,running),roomChange(dirty,{...dirty,hk:'cleaning'})]);
+    await apply(s,hotel,[change(running,finished),roomChange({...dirty,hk:'cleaning'},{...dirty,hk:'inspect'})]);
+    const approved={...finished,approvedBy:'Alias cambiado',approvedIso:'2026-12-25T09:25:00Z'};
+    expect(await denied(s,sp=>apply(sp,hotel,[change(finished,approved),roomChange({...dirty,hk:'inspect'},{...dirty,hk:'clean'})]))).toBe('42501');
+    await as(s,H);
+    expect(await denied(s,sp=>apply(sp,hotel,[change(finished,approved),roomChange({...dirty,hk:'inspect'},{...dirty,hk:'clean'})]))).toBe('42501');
+    await as(s,O);
+    await apply(s,hotel,[change(finished,approved),roomChange({...dirty,hk:'inspect'},{...dirty,hk:'clean'})]);
+    const audit=await s`select actor,after from public.audit_log where hotel_id=${hotel} and action='cleaning_approve'`;
+    expect(audit[0]?.['actor']).toBe(O);
+  }));
+
+  it('free tasks validate assignment by hotel, active member, department and modules', async () => fixture(async (s, hotel) => {
+    await admin(s);
+    await s`update public.hotel_members set full_name='Ana',email='ana@example.invalid' where hotel_id=${hotel} and user_id=${H}`;
+    const free={...task,id:'T-free',kind:'general',taskDate:'2026-12-25',deadline:'14:00',assigneeId:H};
+    const insert=(after:object)=>[{entity:'tasks',id:'T-free',before:null,after}];
+    await as(s,D);
+    expect(await denied(s,sp=>apply(sp,hotel,insert({...free,assigneeId:'00000000-0000-4000-9000-000000000099'})))).toBe('42501');
+    expect(await denied(s,sp=>apply(sp,hotel,insert({...free,dept:'mantenimiento'})))).toBe('42501');
+    await admin(s); await s`update public.hotel_members set active=false where hotel_id=${hotel} and user_id=${H}`;
+    await as(s,D); expect(await denied(s,sp=>apply(sp,hotel,insert(free)))).toBe('42501');
+    await admin(s); await s`update public.hotel_members set active=true,modules=ARRAY['hotel'] where hotel_id=${hotel} and user_id=${H}`;
+    await as(s,D); expect(await denied(s,sp=>apply(sp,hotel,insert(free)))).toBe('42501');
+    await admin(s); await s`update public.hotel_members set modules=null where hotel_id=${hotel} and user_id=${H}`;
+    await as(s,D); await apply(s,hotel,insert(free));
+    await as(s,H);
+    const started={...free,status:'en_proceso',startedAt:'10:00'};
+    await apply(s,hotel,[{entity:'tasks',id:'T-free',before:free,after:started}]);
+    await apply(s,hotel,[{entity:'tasks',id:'T-free',before:started,after:{...started,status:'completada',endedAt:'10:30'}}]);
+    expect((await s`select data->>'hk' hk from public.hotel_room_operations where hotel_id=${hotel} and id='101'`)[0]?.['hk']).toBe('dirty');
+  }));
+
+  it('staff cannot assign free tasks to colleagues or submit a forged executor', async () => fixture(async (s, hotel) => {
+    await admin(s); await s`update public.hotel_members set full_name='Otra' where hotel_id=${hotel} and user_id=${H2}`;
+    await as(s,H);
+    const free={...task,id:'T-self',kind:'general',taskDate:'2026-12-25',deadline:'14:00',assignee:'Otra',assigneeId:H2};
+    expect(await denied(s,sp=>apply(sp,hotel,[{entity:'tasks',id:'T-self',before:null,after:free}]))).toBe('42501');
+    expect(await denied(s,sp=>apply(sp,hotel,[change(task,{...running,cleanedByUserId:H2}),roomChange(dirty,{...dirty,hk:'cleaning'})]))).toBe('42501');
+  }));
+
+  it('rollback restores the prior functions, policy and grants without deleting history', async () => {
+    const db=client();
+    try { await db.begin(async raw => {
+      const s=raw as unknown as Sql;
+      const history=await s`select count(*)::int n from public.audit_log`;
+      await s.unsafe(readFileSync('docs/anon-table-privileges.draft.sql','utf8'));
+      // Keep the test transaction in charge; the deliverable wraps an approved run in BEGIN/COMMIT.
+      const rollback=readFileSync('docs/0024_pilot_review_rollback.draft.sql','utf8').replace(/^BEGIN;$/m,'').replace(/^COMMIT;$/m,'');
+      await s.unsafe(rollback);
+      expect(await s`select count(*)::int n from public.audit_log`).toEqual(history);
+      expect((await s`select has_table_privilege('anon','public.hotels','SELECT') allowed`)[0]?.['allowed']).toBe(true);
+      expect((await s`select pg_get_functiondef('public.suite_operational_guard()'::regprocedure) definition`)[0]?.['definition']).not.toContain('cleanedByUserId');
+      expect(await s`select 1 from pg_trigger where tgname='task_identity_guard'`).toHaveLength(0);
+      throw new Error('ROLLBACK_PHASE2');
+    }); } catch(e) { if (!(e instanceof Error) || e.message!=='ROLLBACK_PHASE2') throw e; } finally { await db.end(); }
+  });
+
 });

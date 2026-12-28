@@ -11,7 +11,7 @@ BEGIN
   IF TG_OP='UPDATE' AND OLD.data->>'dept'='housekeeping' AND NEW.data->>'dept' IS DISTINCT FROM 'housekeeping' THEN
     RAISE EXCEPTION 'Cleaning department is immutable' USING ERRCODE='23514';
   END IF;
-  IF NEW.data->>'dept' IS DISTINCT FROM 'housekeeping' THEN RETURN NEW; END IF;
+  IF NEW.data->>'dept' IS DISTINCT FROM 'housekeeping' OR NEW.data->>'kind'='general' THEN RETURN NEW; END IF;
   PERFORM pg_advisory_xact_lock(hashtextextended(NEW.hotel_id::text,0));
   prior=CASE WHEN TG_OP='UPDATE' THEN OLD.data->>'status' ELSE NULL END;
   next_status=NEW.data->>'status';
@@ -70,7 +70,7 @@ BEGIN
   END IF;
   IF next_status IN ('pendiente','en_proceso','bloqueada') AND EXISTS (
     SELECT 1 FROM public.hotel_tasks t WHERE t.hotel_id=NEW.hotel_id AND t.id<>NEW.id
-      AND t.data->>'room'=NEW.data->>'room' AND t.data->>'dept'='housekeeping'
+      AND t.data->>'room'=NEW.data->>'room' AND t.data->>'dept'='housekeeping' AND COALESCE(t.data->>'kind','')<>'general'
       AND t.data->>'status' IN ('pendiente','en_proceso','bloqueada')
   ) THEN RAISE EXCEPTION 'Another cleaning cycle is open for this room' USING ERRCODE='40001'; END IF;
   RETURN NEW;
@@ -133,7 +133,7 @@ BEGIN
   END IF;
   IF next_state IN ('cleaning','inspect','clean') AND NOT EXISTS (
     SELECT 1 FROM public.hotel_tasks t WHERE t.hotel_id=NEW.hotel_id
-      AND t.data->>'room'=NEW.id AND t.data->>'dept'='housekeeping'
+      AND t.data->>'room'=NEW.id AND t.data->>'dept'='housekeeping' AND COALESCE(t.data->>'kind','')<>'general'
       AND CASE next_state
         WHEN 'cleaning' THEN t.data->>'status'='en_proceso'
         WHEN 'inspect' THEN t.data->>'status'='completada' AND NOT t.data ? 'approvedIso' AND NOT t.data ? 'returnedIso'
@@ -158,7 +158,7 @@ BEGIN
       WHEN n->>'status'='en_proceso' AND o->>'status'<>'en_proceso' THEN 'incident_start'
       WHEN n->>'status'='resuelta' AND o->>'status'<>'resuelta' THEN 'incident_resolved' ELSE 'incident_update' END;
   ELSE
-    prefix=CASE COALESCE(n,o)->>'dept' WHEN 'housekeeping' THEN 'cleaning' WHEN 'mantenimiento' THEN 'maintenance' ELSE 'task' END;
+    prefix=CASE COALESCE(n,o)->>'dept' WHEN 'housekeeping' THEN CASE WHEN COALESCE(n,o)->>'kind'='general' THEN 'task' ELSE 'cleaning' END WHEN 'mantenimiento' THEN 'maintenance' ELSE 'task' END;
     event_type=prefix||CASE
       WHEN TG_OP='DELETE' THEN '_deleted'
       WHEN TG_OP='INSERT' AND n->>'status'='en_proceso' THEN '_start'
@@ -215,7 +215,7 @@ GET DIAGNOSTICS affected=ROW_COUNT; IF affected<>1 THEN RAISE EXCEPTION 'Operati
 END LOOP;
 -- Validate final persisted task + room together, never an intermediate batch state.
 FOR c IN SELECT value FROM jsonb_array_elements(_changes)
-WHERE value->>'entity'='tasks' AND value->'after'->>'dept'='housekeeping'
+WHERE value->>'entity'='tasks' AND value->'after'->>'dept'='housekeeping' AND COALESCE(value->'after'->>'kind','')<>'general'
 AND (value->'before' IS NULL OR value->'before'='null'::jsonb OR
      (value->'after'->'status',value->'after'->'startedIso',value->'after'->'endedIso',value->'after'->'approvedIso',value->'after'->'returnedIso') IS DISTINCT FROM
      (value->'before'->'status',value->'before'->'startedIso',value->'before'->'endedIso',value->'before'->'approvedIso',value->'before'->'returnedIso')) LOOP
@@ -239,3 +239,107 @@ AND (value->>'entity'='incidents' OR (value->'after'->>'dept'='mantenimiento' AN
       AND i.data->>'status'=CASE t.data->>'status' WHEN 'en_proceso' THEN 'en_proceso' WHEN 'completada' THEN 'resuelta' ELSE 'abierta' END
   ) THEN RAISE EXCEPTION 'Save incident and maintenance task together' USING ERRCODE='23514'; END IF;
 END LOOP; END $$;
+
+-- Identity fields are validated by the new trigger below, not trusted from the browser.
+CREATE OR REPLACE FUNCTION public.suite_operational_guard() RETURNS trigger LANGUAGE plpgsql SET search_path=public AS $$
+DECLARE room_number text;
+BEGIN
+IF auth.uid() IS NOT NULL AND current_setting('suite.operation_batch',true) IS DISTINCT FROM 'on' THEN RAISE EXCEPTION 'Use atomic operation command' USING ERRCODE='42501'; END IF;
+IF jsonb_typeof(NEW.data)<>'object' OR NEW.id='' THEN RAISE EXCEPTION 'Invalid operational record'; END IF;
+IF TG_OP='UPDATE' AND (NEW.hotel_id,NEW.id) IS DISTINCT FROM (OLD.hotel_id,OLD.id) THEN RAISE EXCEPTION 'Immutable operational identity' USING ERRCODE='42501'; END IF;
+IF TG_TABLE_NAME='hotel_room_operations' THEN
+IF NEW.data->>'number' IS DISTINCT FROM NEW.id OR COALESCE(NEW.data->>'hk','') NOT IN ('clean','dirty','inspect','cleaning') OR jsonb_typeof(NEW.data->'oos') IS DISTINCT FROM 'boolean' THEN RAISE EXCEPTION 'Invalid room operation'; END IF; room_number=NEW.id;
+ELSE
+IF NEW.data->>'id' IS DISTINCT FROM NEW.id THEN RAISE EXCEPTION 'Invalid entity identity'; END IF; room_number=NEW.data->>'room'; END IF;
+IF room_number IS NOT NULL AND NOT EXISTS(SELECT 1 FROM public.hotel_rooms WHERE hotel_id=NEW.hotel_id AND number=room_number AND NOT archived) THEN RAISE EXCEPTION 'Room not found'; END IF;
+IF TG_TABLE_NAME='hotel_guests' AND COALESCE(trim(NEW.data->>'name'),'')='' THEN RAISE EXCEPTION 'Guest name required'; END IF;
+IF TG_TABLE_NAME='hotel_reservations' THEN
+IF COALESCE(NEW.data->>'status','') NOT IN ('confirmed','cancelled','noshow') OR COALESCE(NEW.data->>'stay','') NOT IN ('none','inhouse','finished') OR COALESCE((NEW.data->>'pax')::int,0)<1 OR COALESCE((NEW.data->>'amount')::numeric,-1)<0 OR NEW.data->>'guestId' IS NULL OR room_number IS NULL OR NEW.data->>'inDay' IS NULL OR NEW.data->>'outDay' IS NULL THEN RAISE EXCEPTION 'Invalid reservation'; END IF;
+IF NEW.data->>'stay'<>'finished' AND (NEW.data->>'outDay')::int <= (NEW.data->>'inDay')::int THEN RAISE EXCEPTION 'Checkout must follow checkin'; END IF;
+PERFORM pg_advisory_xact_lock(hashtextextended(NEW.hotel_id::text,0));
+IF NEW.data->>'status'='confirmed' AND NEW.data->>'stay'<>'finished' AND EXISTS(SELECT 1 FROM public.hotel_reservations r WHERE r.hotel_id=NEW.hotel_id AND r.id<>NEW.id AND r.data->>'room'=room_number AND r.data->>'status'='confirmed' AND r.data->>'stay'<>'finished' AND (r.data->>'inDay')::int<(NEW.data->>'outDay')::int AND (NEW.data->>'inDay')::int<(r.data->>'outDay')::int) THEN RAISE EXCEPTION 'Reservation overlaps another stay' USING ERRCODE='23P01'; END IF; END IF;
+IF TG_TABLE_NAME='hotel_tasks' AND (COALESCE(NEW.data->>'dept','') NOT IN ('housekeeping','mantenimiento','recepcion','revenue') OR COALESCE(NEW.data->>'status','') NOT IN ('pendiente','en_proceso','completada','bloqueada')) THEN RAISE EXCEPTION 'Invalid task'; END IF;
+IF TG_TABLE_NAME='hotel_incidents' AND COALESCE(NEW.data->>'status','') NOT IN ('abierta','en_proceso','resuelta') THEN RAISE EXCEPTION 'Invalid incident'; END IF;
+IF auth.uid() IS NOT NULL AND TG_OP='UPDATE' AND NOT public.has_hotel_role(NEW.hotel_id,auth.uid(),ARRAY['owner','director','reception']::public.hotel_role[]) THEN
+IF TG_TABLE_NAME='hotel_tasks' AND (NEW.data-ARRAY['status','startedAt','endedAt','assignee','startedIso','endedIso','durationSec','cleanedBy','approvedBy','approvedIso','returnedBy','returnedIso','returnReason','cleanedByUserId','approvedByUserId','returnedByUserId']) IS DISTINCT FROM (OLD.data-ARRAY['status','startedAt','endedAt','assignee','startedIso','endedIso','durationSec','cleanedBy','approvedBy','approvedIso','returnedBy','returnedIso','returnReason','cleanedByUserId','approvedByUserId','returnedByUserId']) THEN RAISE EXCEPTION 'Task fields restricted' USING ERRCODE='42501'; END IF;
+IF TG_TABLE_NAME='hotel_room_operations' AND NEW.data->'oos' IS DISTINCT FROM OLD.data->'oos' THEN RAISE EXCEPTION 'Only reception or management can block rooms' USING ERRCODE='42501'; END IF; END IF;
+IF auth.uid() IS NOT NULL AND TG_OP='UPDATE' AND TG_TABLE_NAME='hotel_incidents' AND NOT public.has_hotel_role(NEW.hotel_id,auth.uid(),ARRAY['owner','director']::public.hotel_role[]) AND (NEW.data-ARRAY['status','startedAt','arrivedAt','resolvedAt']) IS DISTINCT FROM (OLD.data-ARRAY['status','startedAt','arrivedAt','resolvedAt']) THEN RAISE EXCEPTION 'Incident fields restricted' USING ERRCODE='42501'; END IF;
+NEW.version=CASE WHEN TG_OP='UPDATE' THEN OLD.version+1 ELSE 1 END; NEW.updated_by=auth.uid(); NEW.updated_at=now(); RETURN NEW;
+END $$;
+
+-- No new role: owner/director/reception are the existing authorized reviewers.
+-- Verified audit identity, not an editable display name, separates execution and review.
+CREATE FUNCTION public.suite_task_identity_guard() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=public AS $$
+DECLARE executor uuid; target public.hotel_members; review_changed boolean;
+BEGIN
+  IF auth.uid() IS NULL THEN RETURN NEW; END IF;
+  IF NOT public.suite_can_access(NEW.hotel_id,'tareas') THEN RAISE EXCEPTION 'Task access denied' USING ERRCODE='42501'; END IF;
+  IF TG_OP='UPDATE' AND (NEW.data->'kind',NEW.data->'dept') IS DISTINCT FROM (OLD.data->'kind',OLD.data->'dept') THEN
+    RAISE EXCEPTION 'Task kind and department are immutable' USING ERRCODE='23514';
+  END IF;
+  IF NEW.data->>'kind'='general' AND NOT (
+    public.has_hotel_role(NEW.hotel_id,auth.uid(),ARRAY['owner','director']::public.hotel_role[]) OR
+    (NEW.data->>'dept'<>'mantenimiento' AND public.has_hotel_role(NEW.hotel_id,auth.uid(),ARRAY['reception']::public.hotel_role[])) OR
+    (NEW.data->>'dept'='housekeeping' AND public.has_hotel_role(NEW.hotel_id,auth.uid(),ARRAY['housekeeping']::public.hotel_role[])) OR
+    (NEW.data->>'dept'='mantenimiento' AND public.has_hotel_role(NEW.hotel_id,auth.uid(),ARRAY['maintenance']::public.hotel_role[]))) THEN
+    RAISE EXCEPTION 'Free task department not permitted' USING ERRCODE='42501';
+  END IF;
+  IF NEW.data->>'kind'='general' AND NEW.data ?| ARRAY['startedIso','endedIso','cleanedBy','cleanedByUserId','approvedIso','returnedIso','approvedBy','returnedBy'] THEN
+    RAISE EXCEPTION 'Free tasks cannot carry cleaning review fields' USING ERRCODE='23514';
+  END IF;
+  IF TG_OP='INSERT' AND NEW.data->>'kind'='general' AND (
+      COALESCE(trim(NEW.data->>'title'),'')='' OR NEW.data->>'status'<>'pendiente' OR
+      COALESCE(NEW.data->>'taskDate','') !~ '^\d{4}-\d{2}-\d{2}$' OR
+      COALESCE(NEW.data->>'deadline','') !~ '^([01]\d|2[0-3]):[0-5]\d$' OR
+      COALESCE(NEW.data->>'priority','') NOT IN ('baja','media','alta')) THEN
+    RAISE EXCEPTION 'Invalid free task' USING ERRCODE='23514';
+  END IF;
+  IF NEW.data->>'kind'='general' THEN PERFORM (NEW.data->>'taskDate')::date; END IF;
+  IF TG_OP='INSERT' OR (NEW.data->'assigneeId',NEW.data->'assignee') IS DISTINCT FROM (OLD.data->'assigneeId',OLD.data->'assignee') THEN
+    IF COALESCE(NEW.data->>'assigneeId','')<>'' THEN
+      SELECT * INTO target FROM public.hotel_members WHERE hotel_id=NEW.hotel_id AND user_id=(NEW.data->>'assigneeId')::uuid AND active;
+      IF target.user_id IS NULL OR (target.modules IS NOT NULL AND NOT 'tareas'=ANY(target.modules)) OR
+        NOT (target.role IN ('owner','director') OR (target.role='housekeeping' AND NEW.data->>'dept'='housekeeping') OR
+          (target.role='maintenance' AND NEW.data->>'dept'='mantenimiento') OR (target.role='reception' AND NEW.data->>'dept' IN ('recepcion','housekeeping','revenue'))) OR
+        NEW.data->>'assignee' IS DISTINCT FROM COALESCE(NULLIF(target.full_name,''),target.email) THEN
+        RAISE EXCEPTION 'Assignee not authorized for this hotel and department' USING ERRCODE='42501';
+      END IF;
+      IF NOT public.has_hotel_role(NEW.hotel_id,auth.uid(),ARRAY['owner','director','reception']::public.hotel_role[]) AND target.user_id<>auth.uid() THEN
+        RAISE EXCEPTION 'Staff can assign only themselves' USING ERRCODE='42501';
+      END IF;
+    ELSIF NEW.data->>'kind'='general' AND COALESCE(NEW.data->>'assignee','')<>'' THEN
+      RAISE EXCEPTION 'Free tasks require a verified assignee or no assignee' USING ERRCODE='42501';
+    END IF;
+  END IF;
+  IF NEW.data->>'dept'='housekeeping' AND COALESCE(NEW.data->>'kind','')<>'general' THEN
+    IF TG_OP='UPDATE' AND OLD.data->>'status' IN ('en_proceso','completada') AND NEW.data->'cleanedByUserId' IS DISTINCT FROM OLD.data->'cleanedByUserId' THEN
+      RAISE EXCEPTION 'Cleaning executor is immutable' USING ERRCODE='23514';
+    END IF;
+    IF NEW.data->>'status'='en_proceso' AND (TG_OP='INSERT' OR OLD.data->>'status' IS DISTINCT FROM 'en_proceso') AND
+      NEW.data ? 'cleanedByUserId' AND NEW.data->>'cleanedByUserId' IS DISTINCT FROM auth.uid()::text THEN
+      RAISE EXCEPTION 'Cleaning executor must be the caller' USING ERRCODE='42501';
+    END IF;
+    review_changed=(NEW.data ? 'approvedIso' OR NEW.data ? 'returnedIso') AND
+      (TG_OP='INSERT' OR (NEW.data->'approvedIso',NEW.data->'returnedIso') IS DISTINCT FROM (OLD.data->'approvedIso',OLD.data->'returnedIso'));
+    IF review_changed THEN
+      IF NOT public.has_hotel_role(NEW.hotel_id,auth.uid(),ARRAY['owner','director','reception']::public.hotel_role[]) THEN
+        RAISE EXCEPTION 'Only an authorized reviewer can review cleaning' USING ERRCODE='42501';
+      END IF;
+      SELECT actor INTO executor FROM public.audit_log WHERE hotel_id=NEW.hotel_id AND entity='hotel_tasks' AND entity_key=NEW.id AND action='cleaning_start' ORDER BY id DESC LIMIT 1;
+      IF executor IS NULL OR executor=auth.uid() OR OLD.data->>'cleanedByUserId'=auth.uid()::text THEN
+        RAISE EXCEPTION 'Reviewer must differ from the verified cleaning executor' USING ERRCODE='42501';
+      END IF;
+      IF (NEW.data ? 'approvedByUserId' AND NEW.data->>'approvedByUserId' IS DISTINCT FROM auth.uid()::text) OR
+         (NEW.data ? 'returnedByUserId' AND NEW.data->>'returnedByUserId' IS DISTINCT FROM auth.uid()::text) OR
+         (NEW.data ? 'approvedIso' AND COALESCE(NEW.data->>'approvedBy','')='') OR
+         (NEW.data ? 'returnedIso' AND COALESCE(NEW.data->>'returnedBy','')='') THEN
+        RAISE EXCEPTION 'Verified reviewer required' USING ERRCODE='42501';
+      END IF;
+    END IF;
+  END IF;
+  RETURN NEW;
+END $$;
+REVOKE ALL ON FUNCTION public.suite_task_identity_guard() FROM PUBLIC,anon,authenticated;
+CREATE TRIGGER task_identity_guard BEFORE INSERT OR UPDATE ON public.hotel_tasks
+FOR EACH ROW EXECUTE FUNCTION public.suite_task_identity_guard();

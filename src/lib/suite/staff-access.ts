@@ -44,3 +44,10 @@ export const canOperateTask = (role: string, dept: string) =>
   (role === "reception" && dept !== "mantenimiento") ||
   (role === "housekeeping" && dept === "housekeeping") ||
   (role === "maintenance" && dept === "mantenimiento");
+
+/** Existing authorized reviewers; execution and review must belong to different identities. */
+export function canReviewCleaning(role: string, actor: string, cycle: { cleanedBy?: string; cleanedByUserId?: string }, uid?: string | null): boolean {
+  if (!canRunDesk(role)) return false;
+  if (uid && cycle.cleanedByUserId) return uid !== cycle.cleanedByUserId;
+  return !!cycle.cleanedBy && actor.trim() !== cycle.cleanedBy.trim();
+}

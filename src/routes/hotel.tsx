@@ -1,4 +1,4 @@
-import { canClean, canOperateTask, canRunDesk } from "@/lib/suite/staff-access";
+import { canClean, canOperateTask, canRunDesk, canReviewCleaning } from "@/lib/suite/staff-access";
 import { useEffect, useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { AlertTriangle, LogIn, LogOut, Play, CheckCircle2, Sparkles, Ban, Plus, Globe2, Wrench, MapPin, Pencil } from "lucide-react";
@@ -94,7 +94,7 @@ function HotelTwin() {
 }
 
 function RoomPanel({ num, onClose, onFloor }: { num: string; onClose: () => void; onFloor: (f: number) => void }) {
-  const { s, actions, roomState, occupant, nextArrival, guest, canEditRoomConfig, today, timeZone, cloud } = useSuite();
+  const { s, actions, roomState, occupant, nextArrival, guest, canEditRoomConfig, today, timeZone, cloud, actorId, actorName } = useSuite();
   const [returnNote, setReturnNote] = useState("");
   const [report, setReport] = useState(false);
   const [sheet, setSheet] = useState(false);
@@ -105,8 +105,9 @@ function RoomPanel({ num, onClose, onFloor }: { num: string; onClose: () => void
   const st = roomState(num);
   const occ = occupant(num);
   const next = nextArrival(num);
-  const task = s.tasks.find((t) => t.room === num && t.dept === "housekeeping" && t.status !== "completada");
+  const task = s.tasks.find((t) => t.room === num && t.dept === "housekeeping" && t.kind !== "general" && t.status !== "completada");
   const incs = s.incidents.filter((i) => i.room === num && i.status !== "resuelta");
+  const reviewCycle = s.tasks.find(t => t.room === num && t.dept === "housekeeping" && t.kind !== "general" && t.status === "completada" && !t.approvedIso && !t.returnedIso);
   const hk = { clean: "Limpia", dirty: "Sucia", inspect: "Repaso", cleaning: "En proceso" }[room.hk];
 
   return (
@@ -137,11 +138,12 @@ function RoomPanel({ num, onClose, onFloor }: { num: string; onClose: () => void
         {cloud === "pending" && <p role="status" className="text-sm">Guardando limpieza… espera la confirmación.</p>}
         {occ && canRunDesk(s.role) && <Button onClick={() => actions.checkOut(occ.id)}><LogOut className="mr-1.5 h-4 w-4" />Hacer check-out · {guest(occ.guestId).name}</Button>}
         {!occ && next && next.inDay === today && canRunDesk(s.role) && <Button disabled={!["ready", "arrival"].includes(st)} onClick={() => actions.checkIn(next.id)}><LogIn className="mr-1.5 h-4 w-4" />Hacer check-in · {guest(next.guestId).name}</Button>}
-        {(() => { const c = s.tasks.find((t) => t.room === num && t.dept === "housekeeping" && t.status === "en_proceso" && t.startedIso);
+        {(() => { const c = s.tasks.find((t) => t.room === num && t.dept === "housekeeping" && t.kind !== "general" && t.status === "en_proceso" && t.startedIso);
           return c?.startedIso ? <div className="rounded-lg border p-3 text-sm"><div className="flex items-center justify-between"><span>Limpieza en curso</span><CleaningTimer startIso={c.startedIso} /></div><div className="text-xs text-muted-foreground">Inicio {hotelTime(c.startedIso, timeZone)} · {c.cleanedBy}</div></div> : null; })()}
         {st === "dirty" && room.hk !== "inspect" && canClean(s.role) && <Button variant="secondary" disabled={cloud === "pending"} onClick={() => actions.roomOp(num, "start")}><Play className="mr-1.5 h-4 w-4" />Iniciar limpieza</Button>}
         {st === "cleaning" && canClean(s.role) && <Button variant="secondary" disabled={cloud === "pending"} onClick={() => actions.roomOp(num, "finish")}><CheckCircle2 className="mr-1.5 h-4 w-4" />Terminar limpieza</Button>}
-        {room.hk === "inspect" && !occ && canClean(s.role) && <div className="grid gap-2 rounded-lg border p-3">
+        {room.hk === "inspect" && <p className="text-sm">A revisar · pendiente de otra persona autorizada.</p>}
+        {room.hk === "inspect" && !occ && reviewCycle && canReviewCleaning(s.role, actorName, reviewCycle, actorId) && <div className="grid gap-2 rounded-lg border p-3">
           <div className="text-sm font-medium">A revisar</div>
           <input className="rounded-md border bg-background px-2 py-1.5 text-sm" placeholder="Motivo si se devuelve (opcional)" value={returnNote} onChange={(e) => setReturnNote(e.target.value)} />
           <div className="grid grid-cols-2 gap-2"><Button disabled={cloud === "pending"} onClick={() => actions.roomOp(num, "approve")}>Aprobar</Button><Button variant="outline" disabled={cloud === "pending"} onClick={() => { actions.roomOp(num, "return", returnNote); setReturnNote(""); }}>Devolver</Button></div>

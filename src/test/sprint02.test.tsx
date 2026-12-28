@@ -5,12 +5,12 @@ import { SuiteProvider, useSuite } from '@/lib/suite/store';
 import { operationSnapshot, overlayOperations, operationChanges, type Operations } from '@/lib/suite/operations';
 import { todayOffset } from '@/lib/suite/clock';
 
-const mock = vi.hoisted(() => ({ real: true, stored: {} as Operations, save: vi.fn() }));
+const mock = vi.hoisted(() => ({ real: true, uid: 'isolated-user', stored: {} as Operations, save: vi.fn() }));
 vi.mock('@/integrations/supabase/client', () => ({ supabase: {
   auth: {
     onAuthStateChange: () => ({ data: { subscription: { unsubscribe() {} } } }),
-    getSession: async () => ({ data: { session: mock.real ? { user: { id: 'isolated-user' } } : null } }),
-    getUser: async () => ({ data: { user: { id: 'isolated-user', email: 'test@example.test' } } }),
+    getSession: async () => ({ data: { session: mock.real ? { user: { id: mock.uid } } : null } }),
+    getUser: async () => ({ data: { user: { id: mock.uid, email: 'test@example.test' } } }),
   },
   from: (table: string) => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: table === 'profiles' ? { display_name: 'Usuario Prueba' } : null, error: null }) }) }) }),
 } }));
@@ -26,7 +26,7 @@ vi.mock('@/lib/suite/operations', async importOriginal => ({
 }));
 
 beforeEach(() => {
-  localStorage.clear(); mock.real = true; mock.save.mockReset();
+  localStorage.clear(); mock.real = true; mock.uid = 'isolated-user'; mock.save.mockReset();
   mock.stored = { guests: [{ id: 'g-test', name: 'Huésped Prueba', doc: '—', phone: '—', email: '—', lang: '—', country: '—', companions: [], notes: '', messaging: true }],
     reservations: [{ id: 'r-test', guestId: 'g-test', room: '101', inDay: -1, outDay: 0, stay: 'inhouse', status: 'confirmed', channel: 'Recepción', amount: 120, pax: 2, eta: '—', notes: '', createdDay: -1 }],
     tasks: [], incidents: [], room_operations: [{ number: '101', hk: 'clean', oos: false }] };
@@ -230,7 +230,7 @@ describe('Sprint 05 — ciclo de limpieza con cronómetro', () => {
   it('registra inicio/fin persistidos, duración, revisión, devolución y nuevo ciclo sin sobrescribir', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true, now: new Date('2026-11-26T10:00:00Z') });
     try {
-      const { result } = await mount();
+      let { result, unmount } = await mount();
       const hk = () => result.current.s.rooms.find(r => r.number === '101')?.hk;
       const resBefore = JSON.stringify(result.current.s.reservations);
       vi.setSystemTime(new Date('2026-11-26T10:00:00Z'));
@@ -249,6 +249,8 @@ describe('Sprint 05 — ciclo de limpieza con cronómetro', () => {
       expect(done?.endedIso).toBe('2026-11-26T10:25:30.000Z');
       expect(hk()).toBe('inspect');
       expect(result.current.roomState('101')).not.toBe('ready');
+      unmount(); mock.uid = 'reviewer-two';
+      ({ result, unmount } = await mount());
       await act(async () => { result.current.actions.roomOp('101', 'return', 'Baño sin reponer'); });
       expect(hk()).toBe('dirty');
       const old = result.current.s.tasks.find(t => t.id === c1?.id);
@@ -258,6 +260,9 @@ describe('Sprint 05 — ciclo de limpieza con cronómetro', () => {
       await act(async () => { result.current.actions.roomOp('101', 'start'); });
       vi.setSystemTime(new Date('2026-11-26T10:40:30Z'));
       await act(async () => { result.current.actions.roomOp('101', 'finish'); });
+      vi.setSystemTime(new Date('2026-11-26T10:40:30Z'));
+      unmount(); mock.uid = 'reviewer-three';
+      ({ result, unmount } = await mount());
       vi.setSystemTime(new Date('2026-11-26T10:40:30Z'));
       await act(async () => { result.current.actions.roomOp('101', 'approve'); });
       expect(hk()).toBe('clean');
@@ -273,5 +278,28 @@ describe('Sprint 05 — ciclo de limpieza con cronómetro', () => {
     const { elapsed } = await import('@/components/suite/CleaningTimer');
     expect(elapsed('2026-11-26T10:00:00Z', '2026-11-26T11:02:03Z')).toBe('01:02:03');
     expect(elapsed('2026-11-26T10:00:00Z', undefined, Date.parse('2026-11-26T10:00:59Z'))).toBe('00:00:59');
+  });
+});
+
+
+describe('tareas libres con resultado confirmado', () => {
+  const input = { title: 'Preparar bienvenida', room: '101', dept: 'recepcion' as const, priority: 'media' as const, taskDate: '2026-12-28', deadline: '14:00', comments: '', assignee: '' };
+  it('espera el guardado real y no altera la habitación', async () => {
+    const { result } = await mount();
+    let release!: () => void;
+    mock.save.mockImplementationOnce(() => new Promise<void>(resolve => { release = resolve; }));
+    let save!: Promise<boolean>;
+    act(() => { save = result.current.actions.createTask(input); });
+    await waitFor(() => expect(result.current.cloud).toBe('pending'));
+    expect(result.current.s.rooms.find(r => r.number === '101')?.hk).toBe('clean');
+    await act(async () => { release(); expect(await save).toBe(true); });
+    expect(result.current.cloud).toBe('saved');
+  });
+  it('devuelve fallo tras rechazo y retira la tarea optimista', async () => {
+    const { result } = await mount();
+    mock.save.mockRejectedValueOnce(new Error('Permiso denegado'));
+    await act(async () => { expect(await result.current.actions.createTask(input)).toBe(false); });
+    await waitFor(() => expect(result.current.s.tasks).toHaveLength(0));
+    expect(result.current.cloud).toBe('error');
   });
 });

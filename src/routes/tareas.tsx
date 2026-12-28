@@ -6,7 +6,9 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useSuite } from "@/lib/suite/store";
 import { Card, PageHeader, PrioPill, TaskPill } from "@/components/suite/ui";
 import { ReportIssueDialog } from "@/components/suite/panels";
-import { canOperateTask } from "@/lib/suite/staff-access";
+import { CreateTaskDialog } from "@/components/suite/CreateTaskDialog";
+import { isCleaningTask } from "@/lib/suite/task-rules";
+import { canReviewCleaning, canOperateTask } from "@/lib/suite/staff-access";
 import { taskDayLabel } from "@/lib/suite/task-date";
 import { CleaningTimer } from "@/components/suite/CleaningTimer";
 
@@ -27,17 +29,18 @@ export const Route = createFileRoute("/tareas")({
 const DEPT = { housekeeping: "Housekeeping", mantenimiento: "Mantenimiento", recepcion: "Recepción", revenue: "Revenue" } as const;
 
 function Tareas() {
-  const { s, actions, isDemo, today, cloud } = useSuite();
+  const { s, actions, isDemo, today, cloud, actorId, actorName } = useSuite();
   const scope = s.role === "housekeeping" ? "housekeeping" : s.role === "maintenance" ? "mantenimiento" : null;
   const [dept, setDept] = useState<string>("todas");
+  const [create, setCreate] = useState(false);
   const [report, setReport] = useState(false);
   const list = s.tasks.filter((t) => (scope ? t.dept === scope : dept === "todas" || t.dept === dept));
-  const review = s.rooms.filter((r) => r.hk === "inspect").map((r) => ({ room: r.number, cycle: s.tasks.find((t) => t.room === r.number && t.dept === "housekeeping" && t.status === "completada" && !t.approvedIso && !t.returnedIso) }));
+  const review = s.rooms.filter((r) => r.hk === "inspect").map((r) => ({ room: r.number, cycle: s.tasks.find((t) => t.room === r.number && isCleaningTask(t) && t.status === "completada" && !t.approvedIso && !t.returnedIso) }));
   const fmtDur = (sec?: number) => (sec == null ? "—" : `${Math.floor(sec / 60)} min ${sec % 60} s`);
   return (
     <div>
       <PageHeader title="Tareas" sub={`${list.filter((t) => t.status !== "completada").length} abiertas · ${s.incidents.filter((i) => i.status !== "resuelta").length} incidencias activas`}
-        right={<Button variant="outline" onClick={() => setReport(true)}><AlertTriangle className="mr-1.5 h-4 w-4" />Reportar problema</Button>} />
+        right={<div className="flex flex-wrap gap-2">{s.role !== "revenue" && <Button onClick={() => setCreate(true)}>Nueva tarea</Button>}<Button variant="outline" onClick={() => setReport(true)}><AlertTriangle className="mr-1.5 h-4 w-4" />Reportar problema</Button></div>} />
       {cloud === "pending" && <p role="status" className="mb-3 text-sm">Guardando limpieza… espera la confirmación.</p>}
       {!scope && (
         <div className="mb-4 max-w-full overflow-x-auto">
@@ -60,8 +63,8 @@ function Tareas() {
                   </div>
                   <div className="flex flex-wrap gap-2">
                     <Button size="sm" variant="outline" asChild><Link to="/hotel" search={{ room }}>Ver ficha</Link></Button>
-                    {cycle && <Button size="sm" disabled={cloud === "pending"} variant="outline" onClick={() => { const r = window.prompt("Motivo de la devolución (opcional)"); if (r !== null) actions.roomOp(room, "return", r); }}>Devolver</Button>}
-                    {cycle && <Button size="sm" disabled={cloud === "pending"} onClick={() => actions.roomOp(room, "approve")}>Aprobar</Button>}
+                    {cycle && canReviewCleaning(s.role, actorName, cycle, actorId) && <Button size="sm" disabled={cloud === "pending"} variant="outline" onClick={() => { const r = window.prompt("Motivo de la devolución (opcional)"); if (r !== null) actions.roomOp(room, "return", r); }}>Devolver</Button>}
+                    {cycle && canReviewCleaning(s.role, actorName, cycle, actorId) && <Button size="sm" disabled={cloud === "pending"} onClick={() => actions.roomOp(room, "approve")}>Aprobar</Button>}
                   </div>
                 </div>
               </Card>
@@ -87,13 +90,14 @@ function Tareas() {
                 {t.comments && <div className="mt-1 text-sm text-muted-foreground">{t.comments}</div>}
               </div>
               <div className="flex gap-2">
-                {t.status === "pendiente" && canOperateTask(s.role, t.dept) && <Button size="sm" disabled={cloud === "pending"} onClick={() => actions.startTask(t.id)}>{t.dept === "housekeeping" ? "Empezar limpieza" : "Empezar"}</Button>}
-                {t.status === "en_proceso" && canOperateTask(s.role, t.dept) && <Button size="sm" disabled={cloud === "pending"} onClick={() => actions.finishTask(t.id)}>{t.dept === "housekeeping" ? "Finalizar limpieza" : "Resuelto"}</Button>}
+                {t.status === "pendiente" && canOperateTask(s.role, t.dept) && <Button size="sm" disabled={cloud === "pending"} onClick={() => actions.startTask(t.id)}>{isCleaningTask(t) ? "Empezar limpieza" : "Empezar"}</Button>}
+                {t.status === "en_proceso" && canOperateTask(s.role, t.dept) && <Button size="sm" disabled={cloud === "pending"} onClick={() => actions.finishTask(t.id)}>{isCleaningTask(t) ? "Finalizar limpieza" : "Resuelto"}</Button>}
               </div>
             </div>
           </Card>
         ))}
       </div>
+      <CreateTaskDialog key={`${s.hotel}:${s.role}`} open={create} onOpenChange={setCreate} />
       <ReportIssueDialog open={report} onOpenChange={setReport} />
     </div>
   );

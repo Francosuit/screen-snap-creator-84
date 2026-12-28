@@ -3,6 +3,7 @@ import { AlertTriangle, Clock, Play, CheckCircle2, Wrench } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { useSuite } from "@/lib/suite/store";
+import { isCleaningTask } from "@/lib/suite/task-rules";
 import type { Task } from "@/lib/suite/data";
 import { Card, PageHeader, PrioPill, RoomPill, Row, TaskPill } from "./ui";
 import { ReportIssueDialog } from "./panels";
@@ -40,7 +41,7 @@ export function HousekeepingHome() {
           </button>
         ))}
       </div>
-      <TaskSheet task={t} onClose={() => setOpen(null)} onStart={() => t && actions.startTask(t.id)} onFinish={() => t && actions.finishTask(t.id)} startLabel="Empezar limpieza" finishLabel="Finalizar limpieza" onReport={() => setReport(true)} />
+      <TaskSheet task={t} onClose={() => setOpen(null)} onStart={() => t && actions.startTask(t.id)} onFinish={() => t && actions.finishTask(t.id)} startLabel={t && isCleaningTask(t) ? "Empezar limpieza" : "Empezar"} finishLabel={t && isCleaningTask(t) ? "Finalizar limpieza" : "Resuelto"} onReport={() => setReport(true)} />
       <ReportIssueDialog open={report} onOpenChange={setReport} defaultRoom={t?.room} />
     </div>
   );

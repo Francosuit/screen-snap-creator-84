@@ -1,5 +1,14 @@
 # Roadmap
 
+## Revisión controlada P0 — 28/12/2026, base `0d0e001`
+- [x] Preparar separación ejecutor/revisor y tareas libres con asignación por hotel, puesto y módulos; no hay nuevo rol de gobernanta.
+- [x] Revisar registro económico: 41 reservas con total; ninguna con pagos registrados. No inventar saldo ni estado cobrado.
+- [x] Mantener Mensajes solo en demo.
+- [x] Verificar GitHub: CI/CodeQL y Dependabot exitosos sobre `0d0e001`; Secret Scanning y push protection desactivados.
+- [x] Suite 341/341, tipos y compilación correctos; navegador por cinco puestos aislados, SQL completo y reversión probada. Respaldo real no ejecutado: procedimiento documentado para autorización futura.
+- [ ] Activar Secret Scanning y push protection — requiere decisión y acción del propietario en GitHub.
+- [ ] Ejecutar validación con cuentas reales — bloqueada hasta revisión del paquete, respaldo y autorización explícita; no ejecutar ahora.
+
 ## Fase 2 — cierre aislado solicitado el 26/12/2026
 - [x] Recuperar versión y conservar cambios existentes; base inicial `127a5b7`, árbol limpio.
 - [x] Identificar y resolver los tres fallos sin ocultar regresiones.
@@ -15,9 +24,9 @@
 - [ ] P0: aplicar 0024 a la base real, junto con la retirada de privilegios de visitantes — espera autorización de Franco. Hasta entonces limpieza no puede reportar averías.
 - [ ] P0: día completo con una cuenta real por puesto en Validación P0 (tras aplicar 0024).
 - [ ] P1: registro mínimo de pagos por reserva (total, cobrado, saldo) — propuesto; el piloto va sin caja.
-- [ ] P1: pantalla para crear y asignar tareas a una persona (la base ya lo permite a dirección y recepción).
+- [x] P1: pantalla para crear tareas libres por habitación y asignarlas a una persona; validación nueva en aislado.
 - [x] P1: dependencias con avisos actualizadas; CI, CodeQL y Dependabot preparados en `.github/`.
-- [ ] P1: comprobar la primera ejecución en GitHub y activar Secret Scanning (ajustes del propietario).
+- [x] P1: comprobar ejecuciones reales de CI, CodeQL y Dependabot en GitHub. Secret Scanning sigue pendiente del propietario.
 - [ ] P1: título móvil de Hotel digital.
 
 ## Fuera del alcance actual

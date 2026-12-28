@@ -2,7 +2,8 @@ import { visibleHotels, sameIdentity } from "./isolation";
 import { planLimitMessage } from "./plans";
 import { authTimeout, signupResult, type SignupResult } from "./auth-flow";
 export { visibleHotels } from "./isolation";
-import { liveNav, effectiveNav } from "./staff-access";
+import { freeTaskError, isCleaningTask, type FreeTaskInput } from "./task-rules";
+import { canReviewCleaning, liveNav, effectiveNav } from "./staff-access";
 import { loadConfig, overlayHotel, myMemberships, saveRoomConfig, saveHotelTimezone, persistHotelTimezones, type CloudConfig, type HotelRole } from "./cloud";
 import { canEditRoom } from "./room-permissions";
 import { loadOperations, saveOperations, operationChanges, overlayOperations } from './operations';
@@ -26,7 +27,7 @@ import {
   type RoomEdit, validateRoomEdit, applyRoomEdit, checkStayChange, stayAmount,
 } from "./data";
 import { SuiteCtx } from "./context";
-import { DEFAULT_TZ, hotelToday, hotelMinutes, hotelTime, isTimeZone, offsetToYmd } from "./clock";
+import { DEFAULT_TZ, hotelToday, hotelMinutes, hotelTime, isTimeZone, offsetToYmd, ymdToOffset } from "./clock";
 import { availableRooms, canCancel, canNoShow, checkReservationEdit, withEvent, type ResEdit } from "./reservations";
 import { syncReservationCalendar, withReservationCalendar, withTaskCalendar } from "./temporal";
 import { deriveRoomState } from "./room-state";
@@ -325,21 +326,22 @@ function useSuiteState() {
     const updated = { ...r, role, hotel: h, data: { ...r.data, [hotel.id]: next } };
     rootRef.current = updated;
     setRoot(updated);
-    if (!uid || !record || !changes.length) return;
+    if (!uid || !record || !changes.length) return Promise.resolve(true);
     const identity = uid, hotelId = record.id, key = hotel.id;
     const generation = operationGeneration.current;
     operationPending.current++;
     setOperationCloud('pending');
-    operationChain.current = operationChain.current.catch(() => undefined).then(async () => {
-      if (!sameIdentity(identity, currentUid.current) || generation !== operationGeneration.current) return;
+    const committed = operationChain.current.catch(() => undefined).then(async () => {
+      if (!sameIdentity(identity, currentUid.current) || generation !== operationGeneration.current) return false;
       try {
         await saveOperations(hotelId, changes);
         if (sameIdentity(identity, currentUid.current) && generation === operationGeneration.current) {
           operationPending.current--;
           if (!operationPending.current) { setOperationCloud('saved'); toast.success('Operación guardada en la nube'); }
         }
+        return true;
       } catch (error) {
-        if (!sameIdentity(identity, currentUid.current) || generation !== operationGeneration.current) return;
+        if (!sameIdentity(identity, currentUid.current) || generation !== operationGeneration.current) return false;
         operationGeneration.current++;
         operationPending.current = 0;
         setOperationCloud('error');
@@ -352,8 +354,11 @@ function useSuiteState() {
             return slice ? { ...current, data: { ...current.data, [key]: overlayOperations(slice, stored) } } : current;
           });
         } catch { /* Keep error visible; never report a failed write as saved. */ }
+        return false;
       }
     });
+    operationChain.current = committed;
+    return committed;
   };
 
   const helpers = useMemo(() => {
@@ -510,8 +515,8 @@ function useSuiteState() {
             reservations: p.reservations.map((x) => (x.id === resId ? withEvent(syncReservationCalendar({ ...x, stay: "finished", outDay: Math.min(x.outDay, T) }), { at: fmtClock(actionClock(p)), day: T, actor, text: `Check-out de habitación ${x.room}` }) : x)),
             guests: p.guests.map((g) => (g.id === r.guestId ? { ...g, messaging: false } : g)),
             // A cleaning already running keeps its own cycle; the check-out must not be refused because of it.
-            rooms: p.rooms.map((x) => (x.number === r.room ? { ...x, hk: x.hk === "cleaning" && p.tasks.some((t) => t.room === r.room && t.dept === "housekeeping" && t.status === "en_proceso") ? "cleaning" : "dirty" } : x)),
-            tasks: p.tasks.some(t => t.room === r.room && t.dept === "housekeeping" && t.status !== "completada") ? p.tasks : [task, ...p.tasks],
+            rooms: p.rooms.map((x) => (x.number === r.room ? { ...x, hk: x.hk === "cleaning" && p.tasks.some((t) => t.room === r.room && isCleaningTask(t) && t.status === "en_proceso") ? "cleaning" : "dirty" } : x)),
+            tasks: p.tasks.some(t => t.room === r.room && isCleaningTask(t) && t.status !== "completada") ? p.tasks : [task, ...p.tasks],
           };
           n = push(n, [
             { actor, text: `Check-out habitación ${r.room} · ${gName}.`, kind: "human" },
@@ -524,23 +529,32 @@ function useSuiteState() {
         return true;
       },
 
+      createTask: async (input: FreeTaskInput) => {
+        const error = freeTaskError(input, s.role, s.rooms.map(r => r.number));
+        if (error) { say.error(error); return false; }
+        const task: Task = { ...input, title: input.title.trim(), id: id("T"), kind: "general", status: "pendiente", day: ymdToOffset(input.taskDate) };
+        const committed = await setS(p => push({ ...p, tasks: [task, ...p.tasks] }, [{ actor, text: `Creó tarea libre: ${task.title} · ${task.assignee || "Sin asignar"}.`, kind: "human" }]));
+        if (!uid && committed) say.success("Tarea creada");
+        return committed === true;
+      },
+
       startTask: (taskId: string) => {
         const t = rootRef.current.data[hotel.id]?.tasks.find((x) => x.id === taskId);
         if (!t || t.status !== "pendiente") return false;
         setS((p) => {
           let n: State = {
             ...p,
-            tasks: p.tasks.map((x) => (x.id === taskId ? { ...x, status: "en_proceso", startedAt: fmtClock(actionClock(p)), assignee: x.assignee || actor, ...(t.dept === "housekeeping" ? { startedIso: new Date().toISOString(), cleanedBy: actor } : {}) } : x)),
-            rooms: t.dept === "housekeeping" ? p.rooms.map((x) => (x.number === t.room ? { ...x, hk: "cleaning" } : x)) : p.rooms,
+            tasks: p.tasks.map((x) => (x.id === taskId ? { ...x, status: "en_proceso", startedAt: fmtClock(actionClock(p)), assignee: x.assignee || actor, ...(isCleaningTask(t) ? { startedIso: new Date().toISOString(), cleanedBy: actor, ...(uid ? { cleanedByUserId: uid } : {}) } : {}) } : x)),
+            rooms: isCleaningTask(t) ? p.rooms.map((x) => (x.number === t.room ? { ...x, hk: "cleaning" } : x)) : p.rooms,
             incidents: t.incidentId ? p.incidents.map((i) => (i.id === t.incidentId ? { ...i, status: "en_proceso", startedAt: fmtClock(actionClock(p)) } : i)) : p.incidents,
           };
           n = push(n, [
-            { actor, text: `${t.dept === "housekeeping" ? "Empezó limpieza" : "Empezó"} · ${t.title.toLowerCase()} habitación ${t.room}.`, kind: "human" },
-            ...(t.dept === "housekeeping" ? [{ actor: "Suite", text: `Habitación ${t.room} → LIMPIEZA EN PROCESO.`, kind: "suite" as const }] : []),
+            { actor, text: `${isCleaningTask(t) ? "Empezó limpieza" : "Empezó"} · ${t.title.toLowerCase()} habitación ${t.room}.`, kind: "human" },
+            ...(isCleaningTask(t) ? [{ actor: "Suite", text: `Habitación ${t.room} → LIMPIEZA EN PROCESO.`, kind: "suite" as const }] : []),
           ]);
           return n;
         });
-        say(t.dept === "housekeeping" ? `Limpieza en proceso · ${t.room}` : `Tarea iniciada · ${t.room}`, { description: "Recepción y dirección ven el cambio en tiempo real." });
+        say(isCleaningTask(t) ? `Limpieza en proceso · ${t.room}` : `Tarea iniciada · ${t.room}`, { description: "Recepción y dirección ven el cambio en tiempo real." });
         return true;
       },
 
@@ -550,11 +564,11 @@ function useSuiteState() {
         setS((p) => {
           let n: State = {
             ...p,
-            tasks: p.tasks.map((x) => (x.id === taskId ? { ...x, status: "completada", endedAt: fmtClock(actionClock(p)), ...(t.dept === "housekeeping" ? cycleEnd(x) : {}) } : x)),
-            rooms: t.dept === "housekeeping" ? p.rooms.map((x) => (x.number === t.room ? { ...x, hk: "inspect" } : x)) : p.rooms,
+            tasks: p.tasks.map((x) => (x.id === taskId ? { ...x, status: "completada", endedAt: fmtClock(actionClock(p)), ...(isCleaningTask(t) ? cycleEnd(x) : {}) } : x)),
+            rooms: isCleaningTask(t) ? p.rooms.map((x) => (x.number === t.room ? { ...x, hk: "inspect" } : x)) : p.rooms,
             incidents: t.incidentId ? p.incidents.map((i) => (i.id === t.incidentId ? { ...i, status: "resuelta", arrivedAt: i.arrivedAt ?? fmtClock(actionClock(p)), resolvedAt: fmtClock(actionClock(p)) } : i)) : p.incidents,
           };
-          if (t.dept === "housekeeping") {
+          if (isCleaningTask(t)) {
             n = push(n, [
               { actor, text: `Terminó limpieza habitación ${t.room}.`, kind: "human" },
               { actor: "Suite", text: `Habitación ${t.room} → A REVISAR.`, kind: "suite" },
@@ -569,8 +583,8 @@ function useSuiteState() {
           }
           return n;
         });
-        say.success(t.dept === "housekeeping" ? `Habitación ${t.room} A REVISAR` : `Resuelto · ${t.room}`, {
-          description: uid ? "Estado operativo actualizado" : t.dept === "housekeeping" ? "✓ Recepción notificada\n✓ Alerta de check-in actualizada" : "✓ Incidencia cerrada\n✓ Responsables notificados",
+        say.success(isCleaningTask(t) ? `Habitación ${t.room} A REVISAR` : `Resuelto · ${t.room}`, {
+          description: uid ? "Estado operativo actualizado" : isCleaningTask(t) ? "✓ Recepción notificada\n✓ Alerta de check-in actualizada" : "✓ Incidencia cerrada\n✓ Responsables notificados",
         });
         return true;
       },
@@ -652,7 +666,7 @@ function useSuiteState() {
       const current = rootRef.current.data[hotel.id];
       const room = current?.rooms.find((r) => r.number === num);
       if (!room) return false;
-      const open = current?.tasks.find((t) => t.room === num && t.dept === "housekeeping" && t.status !== "completada");
+      const open = current?.tasks.find((t) => t.room === num && isCleaningTask(t) && t.status !== "completada");
       if (op === "oos") {
         setS((p) => push({ ...p, rooms: p.rooms.map((r) => (r.number === num ? { ...r, oos: !r.oos } : r)) }, [
           { actor, text: `Habitación ${num} → ${room.oos ? "EN SERVICIO" : "FUERA DE SERVICIO"}.`, kind: "human" },
@@ -661,11 +675,12 @@ function useSuiteState() {
         return;
       }
       if (op === "approve" || op === "return") {
-        const cycle = room.hk === "inspect" && !open ? current?.tasks.find((t) => t.room === num && t.dept === "housekeeping" && t.status === "completada" && !t.approvedIso && !t.returnedIso) : undefined;
+        const cycle = room.hk === "inspect" && !open ? current?.tasks.find((t) => t.room === num && isCleaningTask(t) && t.status === "completada" && !t.approvedIso && !t.returnedIso) : undefined;
         if (!cycle) return false;
+        if (!canReviewCleaning(s.role, actor, cycle, uid)) { say.error("La revisión debe hacerla otra persona autorizada"); return false; }
         const at = new Date().toISOString();
         if (op === "approve") {
-          setS((p) => notify(push({ ...p, tasks: p.tasks.map((t) => (t.id === cycle.id ? { ...t, approvedBy: actor, approvedIso: at } : t)), rooms: p.rooms.map((r) => (r.number === num ? { ...r, hk: "clean" } : r)) }, [
+          setS((p) => notify(push({ ...p, tasks: p.tasks.map((t) => (t.id === cycle.id ? { ...t, approvedBy: actor, approvedIso: at, ...(uid ? { approvedByUserId: uid } : {}) } : t)), rooms: p.rooms.map((r) => (r.number === num ? { ...r, hk: "clean" } : r)) }, [
             { actor, text: `Aprobó limpieza habitación ${num}.`, kind: "human" },
             { actor: "Suite", text: `Habitación ${num} → LISTA.`, kind: "suite" },
           ]), ["reception", "director", "owner"], `Habitación ${num} lista para check-in.`, "ok"));
@@ -673,7 +688,7 @@ function useSuiteState() {
           return true;
         }
         const task: Task = stampTask({ id: id("T"), title: "Limpieza devuelta", room: num, assignee: cycle.cleanedBy || cycle.assignee, dept: "housekeeping", priority: "alta", day: T, deadline: fmtClock(s.clock + 60), status: "pendiente", comments: reason.trim() ? `Devuelta: ${reason.trim()}` : "Devuelta en revisión.", kind: "repaso" });
-        setS((p) => notify(push({ ...p, tasks: [task, ...p.tasks.map((t) => (t.id === cycle.id ? { ...t, returnedBy: actor, returnedIso: at, ...(reason.trim() ? { returnReason: reason.trim() } : {}) } : t))], rooms: p.rooms.map((r) => (r.number === num ? { ...r, hk: "dirty" } : r)) }, [
+        setS((p) => notify(push({ ...p, tasks: [task, ...p.tasks.map((t) => (t.id === cycle.id ? { ...t, returnedBy: actor, returnedIso: at, ...(uid ? { returnedByUserId: uid } : {}), ...(reason.trim() ? { returnReason: reason.trim() } : {}) } : t))], rooms: p.rooms.map((r) => (r.number === num ? { ...r, hk: "dirty" } : r)) }, [
           { actor, text: `Devolvió limpieza habitación ${num}${reason.trim() ? ` · ${reason.trim()}` : ""}.`, kind: "human" },
           { actor: "Suite", text: `Habitación ${num} → PENDIENTE DE LIMPIEZA.`, kind: "suite" },
         ]), ["housekeeping"], `Limpieza devuelta: ${num}.`));
@@ -684,7 +699,7 @@ function useSuiteState() {
       if (op === "finish" && open && open.status === "en_proceso") return api.finishTask(open.id);
       if (open || op === "finish") return false;
       if (op === "dirty" || (op === "start" && !open)) {
-        const task: Task = stampTask({ id: id("T"), title: op === "dirty" ? "Limpieza solicitada" : "Limpieza", room: num, assignee: uid ? op === "start" ? actor : "" : "María López", dept: "housekeeping", priority: "media", day: T, deadline: fmtClock(s.clock + 90), status: op === "start" ? "en_proceso" : "pendiente", comments: "Creada desde el hotel digital.", kind: "limpieza", ...(op === "start" ? { startedAt: fmtClock(s.clock + 1), startedIso: new Date().toISOString(), cleanedBy: actor } : {}) });
+        const task: Task = stampTask({ id: id("T"), title: op === "dirty" ? "Limpieza solicitada" : "Limpieza", room: num, assignee: uid ? op === "start" ? actor : "" : "María López", dept: "housekeeping", priority: "media", day: T, deadline: fmtClock(s.clock + 90), status: op === "start" ? "en_proceso" : "pendiente", comments: "Creada desde el hotel digital.", kind: "limpieza", ...(op === "start" ? { startedAt: fmtClock(s.clock + 1), startedIso: new Date().toISOString(), cleanedBy: actor, ...(uid ? { cleanedByUserId: uid } : {}) } : {}) });
         setS((p) => notify(push({ ...p, tasks: [task, ...p.tasks], rooms: p.rooms.map((r) => (r.number === num ? { ...r, hk: op === "start" ? "cleaning" : "dirty" } : r)) }, [
           { actor, text: op === "dirty" ? `Marcó habitación ${num} pendiente de limpieza.` : `Empezó limpieza habitación ${num}.`, kind: "human" },
           { actor: "Suite", text: `Habitación ${num} → ${op === "dirty" ? "PENDIENTE DE LIMPIEZA" : "LIMPIEZA EN PROCESO"}. ${uid ? "Tarea creada." : "Tarea asignada a María López."}`, kind: "suite" },
@@ -783,7 +798,7 @@ function useSuiteState() {
         ...p,
         reservations: p.reservations.map((x) => x.id === rid ? withEvent(syncReservationCalendar({ ...x, room: e.room, inDay: e.inDay, outDay: e.outDay, pax: e.pax, notes: e.notes.trim(), amount: res.amount }), { at: fmtClock(actionClock(p)), day: T, actor, text: `Editada: ${parts.join(" · ")}` }) : x),
         rooms: moveInHouse ? p.rooms.map((x) => x.number === r.room ? { ...x, hk: "dirty" } : x) : p.rooms,
-        tasks: task && !p.tasks.some((t) => t.room === r.room && t.dept === "housekeeping" && t.status !== "completada") ? [task, ...p.tasks] : p.tasks,
+        tasks: task && !p.tasks.some((t) => t.room === r.room && isCleaningTask(t) && t.status !== "completada") ? [task, ...p.tasks] : p.tasks,
       }, [{ actor, text: `Reserva ${rid} editada: ${parts.join(" · ")}.`, kind: "human" }]),
       moveInHouse ? ["reception", "housekeeping", "owner", "director"] : ["reception", "owner", "director"], moveInHouse ? `Cambio de habitación ${r.room} → ${e.room}. Limpieza pendiente en ${r.room}.` : `Reserva ${rid} actualizada.`, "info"));
       say.success(res.moved ? `Reserva movida a la habitación ${e.room}` : "Reserva actualizada");
@@ -794,8 +809,8 @@ function useSuiteState() {
       const opts: (() => unknown)[] = [];
       const inhouse = s.reservations.filter((r) => r.stay === "inhouse");
       const arrivals = s.reservations.filter((r) => r.inDay === T && r.status === "confirmed" && r.stay === "none" && ["ready", "arrival"].includes(helpers.roomState(r.room)));
-      const hkPend = s.tasks.filter((t) => t.dept === "housekeeping" && t.status === "pendiente" && helpers.roomState(t.room) === "dirty");
-      const hkProg = s.tasks.filter((t) => t.dept === "housekeeping" && t.status === "en_proceso");
+      const hkPend = s.tasks.filter((t) => isCleaningTask(t) && t.status === "pendiente" && helpers.roomState(t.room) === "dirty");
+      const hkProg = s.tasks.filter((t) => isCleaningTask(t) && t.status === "en_proceso");
       const mtPend = s.tasks.filter((t) => t.dept === "mantenimiento" && t.status === "pendiente");
       const mtProg = s.tasks.filter((t) => t.dept === "mantenimiento" && t.status === "en_proceso");
       if (inhouse.length) opts.push(() => api.checkOut(pick(inhouse.filter((r) => r.outDay <= T).length ? inhouse.filter((r) => r.outDay <= T) : inhouse).id));
@@ -870,7 +885,7 @@ function useSuiteState() {
     const collection = { ...api, roomOp, simulateStep, createReservation, updateRoom, updateHotelTimezone, changeStay, updateGuest, cancelReservation, markNoShow, editReservation, freeRooms };
     // Cloud actions report success only after the atomic write, not optimistic UI changes.
     if (!uid) return collection;
-    const persisted = new Set(['checkIn','checkOut','startTask','finishTask','reportIssue','arriveIncident','roomOp','createReservation','changeStay','updateGuest','cancelReservation','markNoShow','editReservation']);
+    const persisted = new Set(['createTask','checkIn','checkOut','startTask','finishTask','reportIssue','arriveIncident','roomOp','createReservation','changeStay','updateGuest','cancelReservation','markNoShow','editReservation']);
     return Object.fromEntries(Object.entries(collection).map(([name, action]) => [name, persisted.has(name) ? (...args: unknown[]) => {
       quiet = true;
       try { return (action as (...values: unknown[]) => unknown)(...args); }
@@ -888,7 +903,7 @@ function useSuiteState() {
   }, [root.sim, uid]);
 
   const effectiveCloud = operationCloud === 'error' ? 'error' : operationCloud === 'pending' ? 'pending' : cloud;
-  return { s, authReady: !!uid && remoteLoaded.current === uid && !!root.user, isDemo: !uid, sim: !uid && !!root.sim, hotel, hotels: visible, world: root.data, org: root.org, ready: loaded && cloud !== "loading", cloud: effectiveCloud, cloudHotelId: record?.id, hotelClock: uid ? hotelTime(today.zone, now) : fmtClock(s.clock), canEditRoomConfig, canEditHotelConfig, navAccess, user: (root.accounts ?? []).find((a) => a.email === root.user), ...helpers, alerts, actions };
+  return { s, actorId: uid, actorName: uid ? [root.accounts?.find(a => a.email === root.user)?.name, root.accounts?.find(a => a.email === root.user)?.surname].filter(Boolean).join(" ").trim() || root.user || uid : ROLES[s.role].person, authReady: !!uid && remoteLoaded.current === uid && !!root.user, isDemo: !uid, sim: !uid && !!root.sim, hotel, hotels: visible, world: root.data, org: root.org, ready: loaded && cloud !== "loading", cloud: effectiveCloud, cloudHotelId: record?.id, hotelClock: uid ? hotelTime(today.zone, now) : fmtClock(s.clock), canEditRoomConfig, canEditHotelConfig, navAccess, user: (root.accounts ?? []).find((a) => a.email === root.user), ...helpers, alerts, actions };
 }
 
 type Ctx = ReturnType<typeof useSuiteState>;

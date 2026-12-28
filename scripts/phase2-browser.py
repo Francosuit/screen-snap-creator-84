@@ -61,6 +61,9 @@ def setup():
       INSERT INTO public.hotel_members(hotel_id,user_id,role) VALUES ({literal(HOTEL)},{literal(H)},'housekeeping'),({literal(HOTEL)},{literal(D)},'director'),({literal(HOTEL)},{literal(R)},'reception'),({literal(HOTEL)},{literal(M)},'maintenance');
       UPDATE public.hotel_room_operations SET data=jsonb_build_object('number',id,'hk','dirty','oos',false) WHERE hotel_id={literal(HOTEL)};
       INSERT INTO public.hotel_tasks(hotel_id,id,data) VALUES ({literal(HOTEL)},'T-browser',{literal(json.dumps(task))}::jsonb);
+      UPDATE public.hotel_members SET full_name=CASE user_id WHEN {literal(H)}::uuid THEN 'Ana Sintética' WHEN {literal(D)}::uuid THEN 'Supervisora Sintética' WHEN {literal(R)}::uuid THEN 'Recepción Sintética' WHEN {literal(M)}::uuid THEN 'Luis Sintético' ELSE full_name END WHERE hotel_id={literal(HOTEL)};
+      INSERT INTO public.hotel_guests(hotel_id,id,data) VALUES ({literal(HOTEL)},'g-economic', '{{"id":"g-economic","name":"Huésped Económico Sintético","doc":"—","phone":"—","email":"guest@example.invalid","lang":"Español","country":"ES","companions":[],"notes":"","messaging":false}}'::jsonb);
+      INSERT INTO public.hotel_reservations(hotel_id,id,data) VALUES ({literal(HOTEL)},'R-economic','{{"id":"R-economic","guestId":"g-economic","room":"101","inDay":48,"outDay":50,"eta":"15:00","pax":1,"channel":"Recepción","amount":240,"status":"confirmed","stay":"none","notes":"","createdDay":48,"checkInDate":"2026-12-28","checkOutDate":"2026-12-30"}}'::jsonb);
       SELECT 'null'::jsonb""")
 
 class Transport:
@@ -158,10 +161,11 @@ async def menu(page,identity):
     print('MENU OK, MENSAJES CLOSED:',identity)
 
 async def main():
-    page=None
+    page=None; p=None
     try:
       setup()
-      async with async_playwright() as p:
+      p=await async_playwright().start()
+      if p:
         browser=await p.chromium.launch(headless=True)
         ctx,page,t=await login(browser,'cleaner')
         await go_room(page,'101')
@@ -188,9 +192,9 @@ async def main():
         await expect(page.get_by_role('button',name='Terminar limpieza',exact=True)).to_be_enabled()
         await expect(page.get_by_text('No se guardó la operación',exact=True)).to_be_visible()
         await page.get_by_role('button',name='Terminar limpieza',exact=True).click()
-        await expect(page.get_by_role('button',name='Aprobar',exact=True)).to_be_enabled()
+        await expect(page.get_by_role('button',name='Aprobar',exact=True)).to_have_count(0)
         await page.reload(wait_until='domcontentloaded')
-        await expect(page.get_by_text('A revisar',exact=True)).to_be_visible()
+        await expect(page.get_by_text('A revisar · pendiente de otra persona autorizada.',exact=True)).to_be_visible()
         await history(page,'Limpieza finalizada')
         print('FINISH RETRY RELOAD HISTORY OK')
         # No existing task in room 102: actual housekeeping INSERT policy is exercised.
@@ -237,9 +241,42 @@ async def main():
         print('TECHNICIAN START RELOAD RESOLVE OK'); await ctx.close()
         ctx,page,t=await login(browser,'reception'); await menu(page,'reception')
         await go_room(page,'101'); await history(page,'Limpieza finalizada')
-        print('RECEPTION HISTORY OK'); await ctx.close()
+        print('RECEPTION HISTORY OK')
+        await page.goto('http://localhost:8080/tareas',wait_until='domcontentloaded')
+        await page.get_by_role('button',name='Nueva tarea',exact=True).click()
+        dialog=page.get_by_role('dialog',name='Nueva tarea',exact=True)
+        await dialog.get_by_label('Descripción',exact=True).fill('Preparar bienvenida aislada')
+        await dialog.get_by_label('Habitación',exact=True).click()
+        await page.get_by_role('option',name='101',exact=True).click()
+        await dialog.get_by_label('Responsable',exact=True).click()
+        await page.get_by_role('option',name='Recepción Sintética',exact=True).click()
+        t.reject=True
+        await dialog.get_by_role('button',name='Crear tarea',exact=True).click()
+        await expect(dialog.get_by_role('alert')).to_have_text('No se guardó la tarea. Comprueba los campos y permisos antes de reintentar.')
+        await expect(dialog.get_by_label('Descripción',exact=True)).to_have_value('Preparar bienvenida aislada')
+        await dialog.get_by_role('button',name='Crear tarea',exact=True).click()
+        await expect(dialog).to_have_count(0)
+        await page.reload(wait_until='domcontentloaded')
+        card=page.get_by_text('Preparar bienvenida aislada',exact=True).locator('..').locator('..').locator('..').locator('..')
+        await expect(card.get_by_text('Recepción Sintética',exact=True)).to_be_visible()
+        await card.get_by_role('button',name='Empezar',exact=True).click()
+        await expect(card.get_by_role('button',name='Resuelto',exact=True)).to_be_enabled()
+        await card.get_by_role('button',name='Resuelto',exact=True).click()
+        await expect(card.get_by_role('button',name='Resuelto',exact=True)).to_have_count(0)
+        state=sql(f"SELECT to_jsonb(data->>'hk') FROM public.hotel_room_operations WHERE hotel_id={literal(HOTEL)} AND id='101'")
+        assert state=='inspect',state
+        await page.screenshot(path=str(OUT/'free-task.png'))
+        print('FREE TASK REJECT RETRY ASSIGN RELOAD FINISH OK')
+        await page.goto('http://localhost:8080/reservas',wait_until='domcontentloaded')
+        await page.get_by_role('tab',name='Lista',exact=True).click()
+        await page.get_by_role('row').filter(has_text='Huésped Económico Sintético').click()
+        await expect(page.get_by_text('Sin registro de pagos',exact=True)).to_be_visible()
+        await expect(page.get_by_text('No determinable sin pagos registrados',exact=True)).to_be_visible()
+        await expect(page.get_by_text('No verificado',exact=True)).to_be_visible()
+        await page.screenshot(path=str(OUT/'economic-review.png'))
+        print('ECONOMIC REVIEW DOES NOT INVENT PAYMENTS OK'); await ctx.close()
         ctx,page,t=await login(browser,'supervisor'); await go_room(page,'101')
-        await expect(page.get_by_text('A revisar',exact=True)).to_be_visible()
+        await expect(page.get_by_text('A revisar · pendiente de otra persona autorizada.',exact=True)).to_be_visible()
         await history(page,'Limpieza finalizada')
         await page.get_by_role('button',name='Aprobar',exact=True).click()
         await expect(page.get_by_role('button',name='Marcar sucia',exact=True)).to_be_enabled()
@@ -255,10 +292,15 @@ async def main():
         (OUT/'result.json').write_text(json.dumps({'status':'passed','scope':'synthetic auth; real local PostgreSQL RLS and operations','events':events},indent=2))
         print('BROWSER ACCEPTANCE PASSED:',OUT)
     except Exception:
-        if page and not page.is_closed():
-            print('FAILED at',page.url); print(await page.locator('body').aria_snapshot()); await page.screenshot(path=str(OUT/'failure.png'))
+        if page:
+            print('FAILED at',page.url)
+            try:
+                print(await page.locator('body').aria_snapshot()); await page.screenshot(path=str(OUT/'failure.png'))
+            except Exception as snapshot_error:
+                print('SNAPSHOT UNAVAILABLE:',type(snapshot_error).__name__)
         raise
     finally:
+        if p: await p.stop()
         subprocess.run(RUN+[str(BIN/'pg_ctl'),'-D',str(WORK/'pg'),'-m','immediate','stop'],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
 
 if __name__=='__main__': asyncio.run(main())

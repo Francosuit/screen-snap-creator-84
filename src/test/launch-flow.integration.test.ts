@@ -158,11 +158,14 @@ suite("Launch flow through the real migrations and policies (isolated PostgreSQL
         await apply(sql, hotel, [{ entity: "tasks", id: t0.id, before: t0, after: t1 }, { entity: "room_operations", id: "101", before: dirty, after: { ...dirty, hk: "cleaning" } }]);
         const t2 = { ...t1, status: "completada", endedAt: "10:20", endedIso: "2026-12-22T09:20:00.000Z", durationSec: 1200 };
         await apply(sql, hotel, [{ entity: "tasks", id: t0.id, before: t1, after: t2 }, { entity: "room_operations", id: "101", before: { ...dirty, hk: "cleaning" }, after: { ...dirty, hk: "inspect" } }]);
-        const t3 = { ...t2, approvedBy: "Ana", approvedIso: "2026-12-22T09:25:00.000Z" };
+        const t3 = { ...t2, approvedBy: "Revisora", approvedIso: "2026-12-22T09:25:00.000Z" };
+        expect(await denied(sql, sp => apply(sp, hotel, [{ entity: "tasks", id: t0.id, before: t2, after: t3 }]))).toBe("42501");
+        await as(sql, OWNER);
         await apply(sql, hotel, [{ entity: "tasks", id: t0.id, before: t2, after: t3 }, { entity: "room_operations", id: "101", before: { ...dirty, hk: "inspect" }, after: { ...dirty, hk: "clean" } }]);
         const saved = (await sql`select data from public.hotel_tasks where hotel_id=${hotel} and id=${t0.id}`)[0]?.["data"] as Record<string, unknown>;
-        expect([saved["status"], saved["durationSec"], saved["approvedBy"]]).toEqual(["completada", 1200, "Ana"]);
+        expect([saved["status"], saved["durationSec"], saved["approvedBy"]]).toEqual(["completada", 1200, "Revisora"]);
         expect((await sql`select data->>'hk' hk from public.hotel_room_operations where hotel_id=${hotel} and id='101'`)[0]?.["hk"]).toBe("clean");
+        await as(sql, HOUSEKEEPING);
         expect(await denied(sql, (s) => apply(s, hotel, [{ entity: "tasks", id: t0.id, before: t3, after: { ...t3, title: "Otra cosa", priority: "alta" } }]))).toBe("42501");
         expect(await denied(sql, (s) => apply(s, hotel, [{ entity: "room_operations", id: "101", before: { ...dirty, hk: "clean" }, after: { ...dirty, hk: "clean", oos: true } }]))).toBe("42501");
 
@@ -172,8 +175,10 @@ suite("Launch flow through the real migrations and policies (isolated PostgreSQL
         const op2 = (hk: string) => ({ ...dirty, hk });
         await apply(sql, hotel, [{ entity: "tasks", id: u1.id, before: null, after: u1 }, { entity: "room_operations", id: "101", before: op2("clean"), after: op2("cleaning") }]);
         await apply(sql, hotel, [{ entity: "tasks", id: u1.id, before: u1, after: u2 }, { entity: "room_operations", id: "101", before: op2("cleaning"), after: op2("inspect") }]);
+        await as(sql, OWNER);
         await apply(sql, hotel, [{ entity: "tasks", id: back.id, before: null, after: back }, { entity: "tasks", id: u1.id, before: u2, after: { ...u2, returnedBy: "Ana", returnedIso: "2026-12-22T09:30:00.000Z", returnReason: "Polvo" } }, { entity: "room_operations", id: "101", before: op2("inspect"), after: op2("dirty") }]);
 
+        await as(sql, HOUSEKEEPING);
         // Messages between departments: stamped with the real author, seen only by the hotel and the addressed department.
         await sql`insert into public.hotel_messages(hotel_id,author_id,author_name,to_role,room,body) values (${hotel},${OWNER},'Falsa',null,'101','  Falta ropa de cama  ')`;
         const [mine] = await sql`select author_id, author_name, author_role, body from public.hotel_messages where hotel_id=${hotel}`;

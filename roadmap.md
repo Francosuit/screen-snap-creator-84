@@ -5,7 +5,7 @@
 - [x] Revalidar 341/341 pruebas, navegador de cinco puestos y paquete completo/reversión en PostgreSQL desechable.
 - [x] Confirmar CI/CodeQL exitosos sobre af76c0a; documentar GitHub sin protección main/rulesets, alertas y protección de secretos desactivadas.
 - [x] Entregar SQL exacto, impacto, protocolo de cuentas reales y propuesta económica sin implementar pagos.
-- [ ] Confirmar respaldo y recuperación — espera comprobación del propietario; no ejecutar migración.
+- [ ] Backup gate obligatorio: exportación oficial descargada, inspección y restauración privada verificadas — propietario confirmó «Todavía no»; procedimiento en `docs/backup-gate.md`. No SQL, permisos reales, publicación, personal ni piloto hasta evidencia completa y autorización posterior.
 - [ ] Acordar tratamiento de 14 limpiezas históricas sin inicio auditado y límites de supervisora/asignación de equipo.
 - [ ] Autorizar ventana, cuentas y hotel del piloto y paquete exacto — producción detenida hasta completar precondiciones.
 

@@ -1,5 +1,14 @@
 # Roadmap
 
+## P0.2 — preparación del piloto, base `af76c0a`
+- [x] Revisar paquete exacto contra esquema/permisos reales solo por lectura, sin alterar funcionalidades.
+- [x] Revalidar 341/341 pruebas, navegador de cinco puestos y paquete completo/reversión en PostgreSQL desechable.
+- [x] Confirmar CI/CodeQL exitosos sobre af76c0a; documentar GitHub sin protección main/rulesets, alertas y protección de secretos desactivadas.
+- [x] Entregar SQL exacto, impacto, protocolo de cuentas reales y propuesta económica sin implementar pagos.
+- [ ] Confirmar respaldo y recuperación — espera comprobación del propietario; no ejecutar migración.
+- [ ] Acordar tratamiento de 14 limpiezas históricas sin inicio auditado y límites de supervisora/asignación de equipo.
+- [ ] Autorizar ventana, cuentas y hotel del piloto y paquete exacto — producción detenida hasta completar precondiciones.
+
 ## Revisión controlada P0 — 28/12/2026, base `0d0e001`
 - [x] Preparar separación ejecutor/revisor y tareas libres con asignación por hotel, puesto y módulos; no hay nuevo rol de gobernanta.
 - [x] Revisar registro económico: 41 reservas con total; ninguna con pagos registrados. No inventar saldo ni estado cobrado.

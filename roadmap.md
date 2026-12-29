@@ -1,5 +1,13 @@
 # Roadmap
 
+## P0.7 — base `d648a4b`, entrega incremental solo aislada
+- [ ] Bloque actual: planes tarifarios, temporadas por tipo/habitación, restricciones y cotización única PMS/API, sin modificar reservas existentes.
+- [ ] Validar persistencia, permisos, conflictos, restricciones, disponibilidad y navegador con PostgreSQL desechable; conservar las 435 pruebas.
+- [ ] Entregar SQL y reversión preparados, arquitectura, evidencia y commit identificable.
+- [ ] Siguiente bloque: motor público y confirmación atómica con tarifa vigente; no publicarlo ni conectar pagos.
+- [ ] Bloques posteriores: administración global y contratación reutilizando catálogo/suscripciones; precios y condiciones comerciales pendientes del propietario.
+- [ ] Producción/piloto: bloqueados por respaldo restaurado y autorización; no ejecutar migraciones reales, OTAs ni cobros.
+
 ## P0.6 — base `c2d2de3`, solo aislado
 - [x] Traslados con historial, ocupación compartida, permisos, limpieza y guardado atómico; SQL 0026 y reversión solo local.
 - [x] Alta confirmada de hoteles reutilizando sincronización y límites existentes; rechazo/reintento/recarga probados.

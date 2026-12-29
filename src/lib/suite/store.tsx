@@ -31,6 +31,7 @@ import { DEFAULT_TZ, hotelToday, hotelMinutes, hotelTime, isTimeZone, offsetToYm
 import { availableRooms, canCancel, canNoShow, checkReservationEdit, withEvent, type ResEdit } from "./reservations";
 import { syncReservationCalendar, withReservationCalendar, withTaskCalendar } from "./temporal";
 import { deriveRoomState } from "./room-state";
+import { avgNightly } from "./revenue";
 import { supabase } from "@/integrations/supabase/client";
 interface CloudState { account?: Account; hotels?: Hotel[]; data?: Record<string, Data> }
 /** Only the most recent save may set the save status */
@@ -100,7 +101,7 @@ export const fmtDay = (off: number, today = 0) => {
   if (off === today - 1) return "Ayer";
   return dayDate(off).toLocaleDateString("es-ES", { weekday: "short", day: "numeric", month: "short" });
 };
-export const eur = (n: number) => `${Math.round(n).toLocaleString("es-ES")} €`;
+export const eur = (n: number) => `${n.toLocaleString("es-ES", { maximumFractionDigits: 2 })} €`;
 
 export type ResDisplay = "Confirmada" | "Check-in pendiente" | "IN HOUSE" | "Check-out pendiente" | "Finalizada" | "Cancelada" | "No-show";
 /** Display status relative to the hotel day `today` (demo default 0). */
@@ -738,6 +739,10 @@ function useSuiteState() {
       }
       const room = s.rooms.find((r) => r.number === input.room);
       if (!room || room.oos) { say.error("Habitación no disponible"); return false; }
+      if (room.capacity && input.pax > room.capacity) {
+        say.error(`La habitación ${room.number} admite ${room.capacity} personas`);
+        return false;
+      }
       const clash = s.reservations.find((x) => x.room === input.room && x.status === "confirmed" && x.stay !== "finished" && x.inDay < input.outDay && input.inDay < x.outDay);
       if (clash) { say.error(`Habitación ${input.room} ocupada en esas fechas`, { description: `Choca con ${clash.id}` }); return false; }
       const gid = existing?.id ?? id("g");
@@ -753,7 +758,7 @@ function useSuiteState() {
     /** Extend or shorten a stay: rechecks availability and recalculates the amount at the current nightly rate */
     const changeStay = (rid: string, outDay: number) => {
       const r = s.reservations.find((x) => x.id === rid);
-      const nightly = r ? Math.round(r.amount / Math.max(1, r.outDay - r.inDay)) : 0;
+      const nightly = r ? avgNightly(r) : 0;
       const res = checkStayChange(s.reservations, rid, outDay, nightly, T);
       if ("error" in res) { say.error(res.error); return false; }
       if (!r || r.outDay === outDay) return false;

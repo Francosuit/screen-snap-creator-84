@@ -10,7 +10,7 @@ import {
   verifySuiteSignature,
   equalHex,
 } from "./suite-api-crypto.server";
-import { suiteApiRequestBody, suiteApiDateQuery } from "./suite-api-contracts";
+import { suiteApiRequestBody, suiteApiDateQuery, suiteApiReadPage } from "./suite-api-contracts";
 import type {
   CreateSuiteApiInput,
   ConfigureSuiteApiInput,
@@ -422,6 +422,7 @@ export async function handleSuiteApiRead(
   root: string,
   date?: string,
   now = new Date(),
+  pageInput: unknown = {},
 ): Promise<Response> {
   const auth = await authenticateSuiteRequest(admin, integrationId, "", headers, root, now);
   if ("response" in auth) return auth.response;
@@ -431,11 +432,10 @@ export async function handleSuiteApiRead(
   if (kind === "availability" && (!date || !suiteApiDateQuery.safeParse(date).success))
     return responseFor({ error: "invalid_date" }, 400);
   const store = supabaseInboundStore(admin);
-  const snapshot = await store.load(auth.row.hotel_id, "__read__", "__guest__");
-  const calendars = partitionInvalidCalendars(snapshot.reservations);
-  if (calendars.blocking.length)
-    return responseFor({ error: "invalid_pms_calendar", reservationIds: calendars.blocking }, 422);
-  const excludedZeroNight = calendars.zeroNight;
+  // Service-backed reads must also refuse archived hotels, not only revoked credentials.
+  const hotel = await store.hotel(auth.row.hotel_id);
+  if (!hotel || hotel.organizationId !== auth.row.organization_id)
+    return responseFor({ error: "hotel_unavailable" }, 403);
   const payloadHash = await sha256Hex(`${kind}:${date ?? ""}`);
   const recordRead = async () => {
     const { error } = await admin.from("suite_api_events").insert({
@@ -452,7 +452,29 @@ export async function handleSuiteApiRead(
     if (error) throw new Error("No se pudo registrar la consulta API.");
   };
   if (kind === "reservations") {
-    const rows = calendars.valid.slice(0, 500).map((r) => {
+    const parsedPage = suiteApiReadPage.safeParse(pageInput);
+    if (!parsedPage.success) return responseFor({ error: "invalid_pagination" }, 400);
+    const { cursor, limit } = parsedPage.data;
+    // Keep at most one page plus a lookahead row; a lower Data API cap must not skip rows.
+    const records: { id: string; data: ExternalReservation }[] = [];
+    let after = cursor;
+    while (records.length < limit + 1) {
+      let query = admin.from("hotel_reservations").select("id,data")
+        .eq("hotel_id", auth.row.hotel_id).order("id", { ascending: true })
+        .limit(limit + 1 - records.length);
+      if (after) query = query.gt("id", after);
+      const { data, error } = await query;
+      if (error) throw new Error("No se pudo leer la página de reservas API.");
+      if (!data.length) break;
+      for (const row of data) records.push({ id: row.id, data: row.data as ExternalReservation });
+      after = data[data.length - 1]?.id;
+    }
+    const hasMore = records.length > limit;
+    const consumed = records.slice(0, limit);
+    const calendars = partitionInvalidCalendars(consumed.map(r => r.data));
+    if (calendars.blocking.length)
+      return responseFor({ error: "invalid_pms_calendar", reservationIds: calendars.blocking }, 422);
+    const rows = calendars.valid.map((r) => {
       const external = (r as ExternalReservation).external;
       return {
         ...reservationSnapshot(r),
@@ -461,12 +483,19 @@ export async function handleSuiteApiRead(
       };
     });
     await recordRead();
-    return responseFor({ hotelId: auth.row.hotel_id, reservations: rows, excludedZeroNight }, 200);
+    return responseFor({
+      hotelId: auth.row.hotel_id, reservations: rows, excludedZeroNight: calendars.zeroNight,
+      pagination: { limit, hasMore, nextCursor: hasMore ? consumed[consumed.length - 1]?.id ?? null : null },
+    }, 200);
   }
   if (!date) return responseFor({ error: "invalid_date" }, 400);
+  const snapshot = await store.load(auth.row.hotel_id, "__read__", "__guest__");
+  const calendars = partitionInvalidCalendars(snapshot.reservations);
+  if (calendars.blocking.length)
+    return responseFor({ error: "invalid_pms_calendar", reservationIds: calendars.blocking }, 422);
   const availability = distributionSnapshot(calendars.valid, snapshot.rooms as never, date);
   await recordRead();
-  return responseFor({ hotelId: auth.row.hotel_id, date, availability, excludedZeroNight }, 200);
+  return responseFor({ hotelId: auth.row.hotel_id, date, availability, excludedZeroNight: calendars.zeroNight }, 200);
 }
 
 export async function testSuiteApiCredential(

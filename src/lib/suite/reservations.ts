@@ -1,4 +1,6 @@
 import type { Reservation, Room } from "./data";
+import { stayAmount } from "./data";
+import { avgNightly } from "./revenue";
 
 /** One persisted event in a reservation's own history. */
 export interface ResEvent { at: string; day: number; actor: string; text: string }
@@ -37,8 +39,10 @@ export function checkReservationEdit(list: Reservation[], rooms: Room[], id: str
   const clash = list.find((x) => x.id !== id && x.room === e.room && blocksRoom(x) && x.inDay < e.outDay && from < x.outDay);
   if (clash) return { error: `Habitación ${e.room} ocupada: choca con ${clash.id}` };
   const nights = e.outDay - e.inDay;
-  const nightly = moved ? room.rate : Math.round(r.amount / Math.max(1, r.outDay - r.inDay));
-  return { amount: nightly * nights, moved };
+  // Notes/pax edits must not reprice the stay; retain fractional nightly averages on date changes.
+  const amount = !moved && nights === r.outDay - r.inDay ? r.amount
+    : stayAmount(moved ? room.rate : avgNightly(r), nights);
+  return { amount, moved };
 }
 
 export const withEvent = (r: Reservation, ev: ResEvent): Reservation => ({ ...r, history: [...(r.history ?? []), ev] });

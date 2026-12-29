@@ -1,5 +1,14 @@
 # Roadmap
 
+## P0.5 — cierre funcional y preparación comercial, base `fc76304`
+- [x] Revisar integración PMS/operación, API, SaaS y paneles sin repetir la auditoría de seguridad.
+- [x] Corregir lectura API truncada y hotel archivado, céntimos en edición/ampliación y capacidad manual; añadir 13 regresiones sin reconstruir módulos.
+- [x] Validar 398/398 (las 385 anteriores + 13), 45 archivos, PostgreSQL desechable; tipos y navegador de recepción con rechazo/reintento/recarga. Compilación de producción verificada.
+- [x] Entregar mapa funcional, arquitectura API, propuesta económica no implementada y roadmap comercial en `docs/p05-functional-report.md`.
+- [ ] Producción y piloto: bloqueados por respaldo restaurado y autorización posterior; no intervenir en P0.5.
+- [ ] Traslados en curso: requieren acordar segmentos por habitación y su efecto en ocupación/histórico/precio; no debilitar SQL unilateralmente.
+- [ ] SaaS: requiere catálogo/precios/flujo comercial aprobados; no implementar cobros ahora. API integral y canales requieren contrato versionado y accesos oficiales.
+
 ## P0.4 — cierre de seguridad exclusivamente aislado
 - [x] Reproducir y cubrir las 22 advertencias con PostgreSQL local, conservando las 341 pruebas: 385/385 aprobadas, 44 archivos.
 - [x] Preparar aislamiento de hoteles archivados, lectura por puesto, invitaciones, estancias cerradas y límites del catálogo sin reglas comerciales nuevas.

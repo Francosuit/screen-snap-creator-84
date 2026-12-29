@@ -41,4 +41,16 @@ describe("Sprint 03 reservation rules", () => {
     const r = withEvent(withEvent(res("A", "101", 0, 1), { at: "10:00", day: 0, actor: "x", text: "creada" }), { at: "11:00", day: 0, actor: "x", text: "cancelada" });
     expect(r.history?.map((e) => e.text)).toEqual(["creada", "cancelada"]);
   });
+  it("notes and pax edits preserve a fractional-rate total exactly", () => {
+    const list = [res("A", "101", 2, 5, { amount: 301.50 })];
+    expect(checkReservationEdit(list, rooms, "A", { room: "101", inDay: 2, outDay: 5, pax: 1, notes: "Nueva nota" }, 0))
+      .toEqual({ amount: 301.50, moved: false });
+  });
+  it("date edits retain cents in the nightly average and round only the resulting total", () => {
+    const edit = { room: "101", inDay: 2, outDay: 6, pax: 2, notes: "" };
+    expect(checkReservationEdit([res("A", "101", 2, 5, { amount: 301.50 })], rooms, "A", edit, 0))
+      .toEqual({ amount: 402, moved: false });
+    expect(checkReservationEdit([res("A", "101", 2, 5, { amount: 100 })], rooms, "A", edit, 0))
+      .toEqual({ amount: 133.33, moved: false });
+  });
 });

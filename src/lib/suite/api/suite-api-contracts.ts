@@ -66,6 +66,13 @@ export type SuiteApiRequestBody = z.infer<typeof suiteApiRequestBody>;
 
 export const suiteApiDateQuery = z.string().refine(isCalendarDate, "Fecha inválida");
 
+/** Read pagination is independent of the full occupancy set needed for availability. */
+export const suiteApiReadPage = z.object({
+  cursor: z.string().min(1).max(512).optional(),
+  limit: z.coerce.number().int().min(1).max(500).default(500),
+}).strict();
+export type SuiteApiReadPage = z.infer<typeof suiteApiReadPage>;
+
 export interface SuiteApiIntegrationDto {
   id: string;
   hotelId: string;

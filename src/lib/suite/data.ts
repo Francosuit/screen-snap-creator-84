@@ -359,7 +359,7 @@ export function dragToStay(a: number, b: number, firstBookable = 0): { inDay: nu
   if (outDay <= inDay) return null;
   return { inDay, outDay, nights: outDay - inDay };
 }
-export const stayAmount = (nightly: number, nights: number) => nightly * nights;
+export const stayAmount = (nightly: number, nights: number) => Math.round(nightly * nights * 100) / 100;
 
 export type WindowSide = "ninguna" | "izquierda" | "derecha" | "fondo" | "frente";
 export const WINDOW_SIDES: { v: WindowSide; label: string }[] = [

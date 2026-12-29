@@ -23,7 +23,7 @@ vi.mock('@/lib/suite/cloud', () => ({
     floors: [],
   }),
   myMemberships: async () => [{ hotel_id: 'temporal-hotel', role: 'director', modules: null }],
-  overlayHotel: (hotel: unknown, rooms: unknown) => ({ hotel, rooms }), saveRoomConfig: vi.fn(), saveHotelTimezone: (...args: unknown[]) => mock.timezone(...args), persistHotelTimezones: async () => false,
+  overlayHotel: (hotel: unknown, rooms: Array<Record<string, unknown>>) => ({ hotel, rooms: rooms.map(r => ({ ...r, capacity: 2 })) }), saveRoomConfig: vi.fn(), saveHotelTimezone: (...args: unknown[]) => mock.timezone(...args), persistHotelTimezones: async () => false,
 }));
 vi.mock('@/lib/suite/operations', async importOriginal => ({
   ...await importOriginal<typeof import('@/lib/suite/operations')>(),
@@ -131,6 +131,35 @@ describe('operaciones con el día real del hotel', () => {
 });
 
 describe('validaciones temporales imprescindibles', () => {
+  it('new bookings respect configured capacity before creating guest or reservation', async () => {
+    const { result } = await mount();
+    const guests = result.current.s.guests.length;
+    const reservations = result.current.s.reservations.length;
+    await act(async () => {
+      expect(await result.current.actions.createReservation({ name: 'Capacidad', room: '102', inDay: 9, outDay: 11, pax: 3, notes: '' })).toBe(false);
+    });
+    expect(result.current.s.guests).toHaveLength(guests);
+    expect(result.current.s.reservations).toHaveLength(reservations);
+    expect(mock.save).not.toHaveBeenCalled();
+    await act(async () => {
+      expect(await result.current.actions.createReservation({ name: 'Capacidad', room: '102', inDay: 9, outDay: 11, pax: 2, notes: '' })).toBe(true);
+    });
+    expect(mock.stored.reservations.find(r => r.room === '102')).toMatchObject({ pax: 2, amount: 240 });
+  });
+
+  it('fractional-rate edits and extensions remain consistent after reload', async () => {
+    mock.stored.reservations = [reservation({ inDay: 8, outDay: 11, stay: 'none', amount: 301.50 })];
+    const first = await mount();
+    await act(async () => {
+      expect(await first.result.current.actions.editReservation('r-base', { room: '101', inDay: 8, outDay: 11, pax: 1, notes: 'Sin cambiar tarifa' })).toBe(true);
+      expect(await first.result.current.actions.changeStay('r-base', 12)).toBe(true);
+    });
+    expect(mock.stored.reservations[0]).toMatchObject({ amount: 402, pax: 1, notes: 'Sin cambiar tarifa', outDay: 12 });
+    first.unmount();
+    const second = await mount();
+    expect(second.result.current.s.reservations[0]).toMatchObject({ amount: 402, outDay: 12, notes: 'Sin cambiar tarifa' });
+  });
+
   it('rechaza reservas manuales pasadas, fraccionadas o sin noches', async () => {
     const { result } = await mount();
     const before = result.current.s.reservations.length;

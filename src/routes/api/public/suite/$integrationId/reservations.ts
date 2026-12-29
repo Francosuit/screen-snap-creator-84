@@ -28,6 +28,11 @@ export const Route = createFileRoute("/api/public/suite/$integrationId/reservati
       GET: async ({ request, params }) => {
         const root = process.env["SUITE_API_CREDENTIAL_KEY"];
         if (!root) return Response.json({ error: "credential_configuration" }, { status: 503 });
+        const search = new URL(request.url).searchParams;
+        const page = {
+          ...(search.has("cursor") ? { cursor: search.get("cursor") } : {}),
+          ...(search.has("limit") ? { limit: search.get("limit") } : {}),
+        };
         const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
         const { handleSuiteApiRead } = await import("@/lib/suite/api/suite-api.server");
         try {
@@ -37,6 +42,9 @@ export const Route = createFileRoute("/api/public/suite/$integrationId/reservati
             "reservations",
             request.headers,
             root,
+            undefined,
+            undefined,
+            page,
           );
         } catch {
           return Response.json(

@@ -134,7 +134,7 @@ suite("Launch flow through the real migrations and policies (isolated PostgreSQL
 
         // Housekeeping: no guest personal data, no reservations, no room configuration.
         await admin(sql);
-        await sql`insert into public.hotel_members(hotel_id,user_id,role) values (${hotel},${HOUSEKEEPING},'housekeeping')`;
+        await sql`insert into public.hotel_members(hotel_id,user_id,role,full_name) values (${hotel},${HOUSEKEEPING},'housekeeping','Ana')`;
         await as(sql, HOUSEKEEPING);
         const [loaded] = await sql`select public.suite_load_operations(${hotel}::uuid) d`;
         const guests = (loaded?.["d"] as { guests: { doc: string; email: string }[] }).guests;

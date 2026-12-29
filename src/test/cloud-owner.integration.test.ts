@@ -1,8 +1,12 @@
 import { describe, expect, it } from "vitest";
 import postgres from "postgres";
 
-// Runs against Cloud only when its supplied connection is present; every fixture rolls back.
+// Disposable local database only; never permit even rolled-back fixtures on Cloud.
 const connection = process.env["SUPABASE_DB_URL"];
+if (connection) {
+  const url = new URL(connection);
+  if (!["localhost", "127.0.0.1", "[::1]"].includes(url.hostname) || url.pathname !== "/suite_owner_test") throw new Error("Owner tests require disposable localhost suite_owner_test");
+}
 const suite = connection ? describe : describe.skip;
 suite("Cloud owner trigger integration (transactional, privileged connection, not RLS)", () => {
   async function transaction(check: (sql: postgres.TransactionSql) => Promise<void>) {

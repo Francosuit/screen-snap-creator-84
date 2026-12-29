@@ -45,7 +45,7 @@ def setup():
     source=(ROOT/'src/test/launch-flow.integration.test.ts').read_text()
     platform=re.search(r'const platform = `([\s\S]*?)`;',source).group(1)
     scripts=[platform]+[p.read_text().replace('--> statement-breakpoint','') for p in sorted((ROOT/'drizzle/migrations').glob('*.sql'))]
-    scripts += [(ROOT/'docs/0024_operations_permissions.draft.sql').read_text()]
+    scripts += [(ROOT/'docs'/f'{d}.draft.sql').read_text() for d in ('0024_operations_permissions','0025_p04_security','0025_p04_limits')]
     proc=subprocess.run([str(BIN/'psql'),'-X','-q','-h','127.0.0.1','-p',PORT,'-U',USER,'-d',DB,'-v','ON_ERROR_STOP=1'],input='\n'.join(scripts),text=True,capture_output=True)
     (OUT/'setup.log').write_text(proc.stderr)
     if proc.returncode: raise RuntimeError('Local migration setup failed')
@@ -210,14 +210,22 @@ async def main():
         print('CLEANER HOME LISTS REAL WORK OK')
         # Report an incident: real INSERT policies, connection lost first, then retried.
         t.reject=True
-        for attempt in ('lost','saved'):
-            await page.get_by_role('button',name='Reportar problema',exact=True).click()
-            dialog=page.get_by_role('dialog',name='Reportar problema',exact=True)
-            await dialog.get_by_role('combobox').first.click()
-            await page.get_by_role('option',name='102',exact=True).click()
-            await dialog.get_by_role('textbox').fill('Grifo que gotea')
-            await dialog.get_by_role('button',name='Crear incidencia',exact=True).click()
-            if attempt=='lost': await expect(page.get_by_text('No se guardó la operación',exact=True)).to_be_visible()
+        await page.get_by_role('button',name='Reportar problema',exact=True).click()
+        dialog=page.get_by_role('dialog',name='Reportar problema',exact=True)
+        await dialog.get_by_role('combobox').first.click()
+        await page.get_by_role('option',name='102',exact=True).click()
+        await dialog.get_by_role('textbox').fill('Grifo que gotea')
+        await dialog.get_by_role('button',name='Crear incidencia',exact=True).click()
+        await expect(dialog.get_by_role('alert')).to_have_text('No se guardó la incidencia. Puedes reintentar sin perder la descripción.')
+        await expect(dialog.get_by_role('textbox')).to_have_value('Grifo que gotea')
+        await page.screenshot(path=str(OUT/'incident-rejected-preserved.png'))
+        t.pending=asyncio.Event(); t.release=asyncio.Event()
+        await dialog.get_by_role('button',name='Crear incidencia',exact=True).click()
+        await t.pending.wait()
+        await expect(dialog.get_by_role('button',name='Guardando…',exact=True)).to_be_disabled()
+        await expect(dialog).to_be_visible()
+        t.release.set()
+        await expect(dialog).to_have_count(0)
         await page.goto('http://localhost:8080/hotel?room=102',wait_until='domcontentloaded')
         await expect(page.get_by_text('Grifo que gotea',exact=True)).to_be_visible()
         await expect(page.get_by_role('button',name='Empezar reparación',exact=True)).to_have_count(0)

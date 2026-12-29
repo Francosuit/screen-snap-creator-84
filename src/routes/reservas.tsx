@@ -188,10 +188,17 @@ function NewReservation({ open, onOpenChange, prefill }: { open: boolean; onOpen
   const { s, actions } = useSuite();
   const today = useToday();
   const [f, setF] = useState({ name: "", guestId: "", room: prefill?.room ?? s.rooms[0]?.number ?? "", inDay: prefill?.inDay ?? today, nights: prefill?.nights ?? 1, pax: 2, notes: "" });
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
   const free = actions.freeRooms(f.inDay, f.inDay + f.nights);
-  const save = () => { if (actions.createReservation({ name: f.name, room: f.room, inDay: f.inDay, outDay: f.inDay + f.nights, pax: f.pax, notes: f.notes, ...(f.guestId ? { guestId: f.guestId } : {}) })) onOpenChange(false); };
+  const save = async () => {
+    if (saving) return; setSaving(true); setError('');
+    try { if (await actions.createReservation({ name: f.name, room: f.room, inDay: f.inDay, outDay: f.inDay + f.nights, pax: f.pax, notes: f.notes, ...(f.guestId ? { guestId: f.guestId } : {}) })) onOpenChange(false); else setError('No se guardó la reserva. Puedes reintentar sin perder los campos.'); }
+    catch { setError('No se guardó la reserva. Comprueba la conexión y reintenta.'); }
+    finally { setSaving(false); }
+  };
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={o => { if (!saving) onOpenChange(o); }}>
       <DialogContent>
         <DialogHeader><DialogTitle>Nueva reserva manual</DialogTitle><DialogDescription>Se registra como canal «Manual». Suite comprueba que la habitación esté libre.</DialogDescription></DialogHeader>
         <div className="grid gap-3">
@@ -206,7 +213,8 @@ function NewReservation({ open, onOpenChange, prefill }: { open: boolean; onOpen
           <p className="text-sm text-muted-foreground">Importe: {(s.rooms.find((r) => r.number === f.room)?.rate ?? 0)} € × {f.nights} noche(s) = <b className="text-foreground">{stayAmount(s.rooms.find((r) => r.number === f.room)?.rate ?? 0, f.nights)} €</b> · salida {fmtDay(f.inDay + f.nights, today)} · {free.length} libre(s) en esas fechas</p>
           <Input placeholder="Observaciones (opcional)" value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} />
         </div>
-        <DialogFooter><Button onClick={save}>Crear reserva</Button></DialogFooter>
+        {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+        <DialogFooter><Button disabled={saving} onClick={save}>{saving ? 'Guardando…' : 'Crear reserva'}</Button></DialogFooter>
       </DialogContent>
     </Dialog>
   );

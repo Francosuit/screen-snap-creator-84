@@ -1,5 +1,6 @@
 import { act, cleanup, renderHook, waitFor, render, screen, fireEvent } from '@testing-library/react';
 import { GuestEditor } from '@/components/suite/GuestEditor';
+import { ReportIssueDialog } from '@/components/suite/panels';
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 import { SuiteProvider, useSuite } from '@/lib/suite/store';
 import { operationSnapshot, overlayOperations, operationChanges, type Operations } from '@/lib/suite/operations';
@@ -145,7 +146,7 @@ describe('Sprint 02 — ficha persistente', () => {
   it('edita los seis campos, conserva identidad/reserva y los recupera tras recarga aislada', async () => {
     const first = await mount();
     const fields = { name: 'Nombre Editado', doc: 'DOC-123', phone: '+34 600123123', email: 'guest@example.test', lang: 'Inglés', notes: 'Nota real' };
-    await act(async () => { expect(first.result.current.actions.updateGuest('g-test', fields)).toBe(true); });
+    await act(async () => { expect(await first.result.current.actions.updateGuest('g-test', fields)).toBe(true); });
     expect(mock.stored.guests[0]).toMatchObject({ id: 'g-test', ...fields });
     expect(mock.stored.reservations[0]?.guestId).toBe('g-test');
     first.unmount();
@@ -168,10 +169,47 @@ async function mount() {
   return hook;
 }
 
+describe('P0.4 — éxito solo después del guardado confirmado', () => {
+  it('la acción válida queda pendiente y devuelve false si el guardado falla; no confunde el cambio local con éxito', async () => {
+    let release: (() => void) | undefined;
+    mock.save.mockImplementationOnce(() => new Promise<void>((_resolve, reject) => { release = () => reject(new Error('Conexión rechazada aislada')); }));
+    const { result } = await mount();
+    let outcome: unknown;
+    act(() => { outcome = result.current.actions.updateGuest('g-test', { name: 'Cambio pendiente', doc: '', phone: '', email: '', lang: '', notes: '' }); });
+    expect(outcome).toBeInstanceOf(Promise);
+    await waitFor(() => expect(mock.save).toHaveBeenCalledTimes(1));
+    expect(mock.stored.guests[0]?.name).toBe('Huésped Prueba');
+    await act(async () => { release?.(); expect(await outcome).toBe(false); });
+    expect(result.current.s.guests[0]?.name).toBe('Huésped Prueba');
+  });
+
+  it('el formulario de incidencia conserva descripción tras rechazo y solo se cierra al confirmar el reintento', async () => {
+    mock.save.mockRejectedValueOnce(new Error('Conexión rechazada aislada'));
+    const close = vi.fn();
+    function Harness() {
+      const suite = useSuite();
+      return suite.authReady ? <ReportIssueDialog open onOpenChange={close} defaultRoom="101" /> : null;
+    }
+    render(<SuiteProvider><Harness /></SuiteProvider>);
+    const description = await screen.findByLabelText('Descripción');
+    fireEvent.change(description, { target: { value: 'Avería P04 sintética' } });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /^Crear incidencia$/ })); });
+    expect(close).not.toHaveBeenCalled();
+    expect(description).toHaveValue('Avería P04 sintética');
+    expect(screen.getByRole('dialog')).toBeVisible();
+    expect(screen.getByRole('alert')).toHaveTextContent('No se guardó la incidencia');
+    expect(mock.stored.incidents).toHaveLength(0);
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /^Crear incidencia$/ })); });
+    expect(close).toHaveBeenCalledExactlyOnceWith(false);
+    expect(mock.stored.incidents).toHaveLength(1);
+    expect(mock.stored.incidents[0]?.description).toBe('Avería P04 sintética');
+  });
+});
+
 describe('Sprint 02 — personal sin inventar', () => {
   it('checkout real crea limpieza pendiente sin responsable y conserva estancia/habitación', async () => {
     const { result } = await mount();
-    act(() => result.current.actions.checkOut('r-test'));
+    await act(async () => { await result.current.actions.checkOut('r-test'); });
     expect(result.current.s.tasks[0]?.assignee).toBe('');
     expect(result.current.s.reservations[0]?.stay).toBe('finished');
     expect(result.current.s.rooms[0]?.hk).toBe('dirty');
@@ -179,27 +217,27 @@ describe('Sprint 02 — personal sin inventar', () => {
   });
   it('solicitar limpieza real no asigna; empezar registra al usuario verificado', async () => {
     const { result } = await mount();
-    act(() => result.current.actions.roomOp('101', 'dirty'));
+    await act(async () => { await result.current.actions.roomOp('101', 'dirty'); });
     expect(result.current.s.tasks[0]?.assignee).toBe('');
     const task = result.current.s.tasks[0];
     if (!task) throw new Error('Missing task');
-    act(() => result.current.actions.startTask(task.id));
+    await act(async () => { await result.current.actions.startTask(task.id); });
     expect(result.current.s.tasks[0]?.assignee).toBe('Usuario Prueba');
   });
   it('limpieza directa iniciada registra al usuario real', async () => {
     const { result } = await mount();
-    act(() => result.current.actions.roomOp('101', 'start'));
+    await act(async () => { await result.current.actions.roomOp('101', 'start'); });
     expect(result.current.s.tasks[0]?.assignee).toBe('Usuario Prueba');
     expect(result.current.s.tasks[0]?.status).toBe('en_proceso');
   });
   it('incidencia real y tarea nacen sin Carlos Ruiz y la tarea toma al iniciador', async () => {
     const { result } = await mount();
-    act(() => result.current.actions.reportIssue({ room: '101', category: 'Electricidad', description: 'Luz rota', photo: false, blocking: true }));
+    await act(async () => { await result.current.actions.reportIssue({ room: '101', category: 'Electricidad', description: 'Luz rota', photo: false, blocking: true }); });
     expect(result.current.s.incidents[0]?.assignee).toBe('');
     expect(result.current.s.tasks[0]?.assignee).toBe('');
     const task = result.current.s.tasks[0];
     if (!task) throw new Error('Missing task');
-    act(() => result.current.actions.startTask(task.id));
+    await act(async () => { await result.current.actions.startTask(task.id); });
     expect(result.current.s.tasks[0]?.assignee).toBe('Usuario Prueba');
   });
   it('demo conserva María López en checkout y limpieza y Carlos Ruiz en incidencias', async () => {
@@ -207,18 +245,18 @@ describe('Sprint 02 — personal sin inventar', () => {
     const { result } = await mount();
     const reservation = result.current.s.reservations.find(r => r.stay === 'inhouse');
     if (!reservation) throw new Error('Missing demo stay');
-    act(() => result.current.actions.checkOut(reservation.id));
+    await act(async () => { await result.current.actions.checkOut(reservation.id); });
     expect(result.current.s.tasks[0]?.assignee).toBe('María López');
-    act(() => result.current.actions.roomOp('101', 'dirty'));
+    await act(async () => { await result.current.actions.roomOp('101', 'dirty'); });
     expect(result.current.s.tasks[0]?.assignee).toBe('María López');
-    act(() => result.current.actions.reportIssue({ room: '101', category: 'Electricidad', description: 'Luz rota', photo: false, blocking: false }));
+    await act(async () => { await result.current.actions.reportIssue({ room: '101', category: 'Electricidad', description: 'Luz rota', photo: false, blocking: false }); });
     expect(result.current.s.incidents[0]?.assignee).toBe('Carlos Ruiz');
     expect(result.current.s.tasks[0]?.assignee).toBe('Carlos Ruiz');
     expect(mock.save).not.toHaveBeenCalled();
   });
   it('responsable nuevo viaja en el cambio operativo y se recupera tras recarga aislada', async () => {
     const first = await mount();
-    act(() => first.result.current.actions.roomOp('101', 'start'));
+    await act(async () => { await first.result.current.actions.roomOp('101', 'start'); });
     await waitFor(() => expect(mock.stored.tasks[0]?.assignee).toBe('Usuario Prueba'));
     expect(operationChanges(overlayOperations(first.result.current.s, { ...mock.stored, tasks: [] }), first.result.current.s).some(c => c.entity === 'tasks')).toBe(true);
     first.unmount();

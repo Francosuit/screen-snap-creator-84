@@ -29,6 +29,8 @@ function StayActions({ resId }: { resId: string }) {
   const { s, actions, roomState, today } = useSuite();
   const r = s.reservations.find((x) => x.id === resId)!;
   const [confirm, setConfirm] = useState<null | "in" | "out">(null);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
   const canIn = r.status === "confirmed" && r.stay === "none" && r.inDay <= today && r.outDay > today;
   const canOut = r.stay === "inhouse";
   const roomReady = ["ready", "arrival"].includes(roomState(r.room));
@@ -37,7 +39,7 @@ function StayActions({ resId }: { resId: string }) {
     <div className="flex gap-2 border-t px-6 py-4">
       <Button className="flex-1" disabled={!canIn} onClick={() => setConfirm("in")}><LogIn className="mr-1.5 h-4 w-4" />Hacer check-in</Button>
       <Button className="flex-1" variant="outline" disabled={!canOut} onClick={() => setConfirm("out")}><LogOut className="mr-1.5 h-4 w-4" />Hacer check-out</Button>
-      <AlertDialog open={!!confirm} onOpenChange={(o) => !o && setConfirm(null)}>
+      <AlertDialog open={!!confirm} onOpenChange={(o) => !o && !saving && setConfirm(null)}>
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>{confirm === "in" ? `Check-in · habitación ${r.room}` : `Check-out · habitación ${r.room}`}</AlertDialogTitle>
@@ -56,9 +58,15 @@ function StayActions({ resId }: { resId: string }) {
               </div>
             </AlertDialogDescription>
           </AlertDialogHeader>
+          {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
           <AlertDialogFooter>
-            <AlertDialogCancel>Cancelar</AlertDialogCancel>
-            <AlertDialogAction onClick={() => (confirm === "in" ? actions.checkIn(r.id) : actions.checkOut(r.id))}>Confirmar</AlertDialogAction>
+            <AlertDialogCancel disabled={saving}>Cancelar</AlertDialogCancel>
+            <AlertDialogAction disabled={saving} onClick={async e => {
+              e.preventDefault(); setSaving(true); setError('');
+              try { if (await (confirm === 'in' ? actions.checkIn(r.id) : actions.checkOut(r.id))) setConfirm(null); else setError('No se guardó la operación. Revisa el estado y reintenta.'); }
+              catch { setError('No se guardó la operación. Comprueba la conexión y reintenta.'); }
+              finally { setSaving(false); }
+            }}>{saving ? 'Guardando…' : 'Confirmar'}</AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
@@ -72,6 +80,8 @@ function BookingActions({ resId }: { resId: string }) {
   const r = s.reservations.find((x) => x.id === resId)!;
   const [mode, setMode] = useState<null | "edit" | "cancel" | "noshow">(null);
   const [reason, setReason] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
   const [f, setF] = useState({ room: r.room, inDay: r.inDay, nights: r.outDay - r.inDay, pax: r.pax, notes: r.notes });
   if (!["owner", "director", "reception"].includes(s.role)) return null;
   const editable = r.status === "confirmed" && r.stay !== "finished";
@@ -80,14 +90,19 @@ function BookingActions({ resId }: { resId: string }) {
   const inhouse = r.stay === "inhouse";
   const free = actions.freeRooms(inhouse ? Math.max(today, f.inDay) : f.inDay, f.inDay + f.nights, r.id);
   const roomOptions = free.some((x) => x.number === r.room) ? free : [...(s.rooms.filter((x) => x.number === r.room)), ...free];
-  const open = (m: "edit" | "cancel" | "noshow") => { setF({ room: r.room, inDay: r.inDay, nights: r.outDay - r.inDay, pax: r.pax, notes: r.notes }); setReason(""); setMode(m); };
-  const save = () => { if (actions.editReservation(r.id, { room: f.room, inDay: f.inDay, outDay: f.inDay + f.nights, pax: f.pax, notes: f.notes })) setMode(null); };
+  const open = (m: "edit" | "cancel" | "noshow") => { setError(''); setF({ room: r.room, inDay: r.inDay, nights: r.outDay - r.inDay, pax: r.pax, notes: r.notes }); setReason(""); setMode(m); };
+  const save = async () => {
+    if (saving) return; setSaving(true); setError('');
+    try { if (await actions.editReservation(r.id, { room: f.room, inDay: f.inDay, outDay: f.inDay + f.nights, pax: f.pax, notes: f.notes })) setMode(null); else setError('No se guardó la reserva. Puedes reintentar sin perder los campos.'); }
+    catch { setError('No se guardó la reserva. Comprueba la conexión y reintenta.'); }
+    finally { setSaving(false); }
+  };
   return (
     <div className="flex flex-wrap gap-2 px-6 pb-6">
       <Button size="sm" variant="outline" disabled={!editable} onClick={() => open("edit")}>Editar reserva</Button>
       <Button size="sm" variant="outline" disabled={!cancellable} onClick={() => open("cancel")}>Cancelar reserva</Button>
       <Button size="sm" variant="outline" disabled={!noShow} onClick={() => open("noshow")}>No presentado</Button>
-      <Dialog open={mode === "edit"} onOpenChange={(o) => !o && setMode(null)}>
+      <Dialog open={mode === "edit"} onOpenChange={(o) => !o && !saving && setMode(null)}>
         <DialogContent>
           <DialogHeader><DialogTitle>Editar reserva {r.id}</DialogTitle><DialogDescription>{inhouse ? "Estancia en curso: puedes cambiar habitación (traslado desde hoy), salida, huéspedes y notas." : "Suite solo ofrece habitaciones libres en las fechas elegidas."}</DialogDescription></DialogHeader>
           <div className="grid grid-cols-2 gap-2">
@@ -102,19 +117,26 @@ function BookingActions({ resId }: { resId: string }) {
           </div>
           <p className="text-xs text-muted-foreground">Salida {fmtDay(f.inDay + f.nights, today)} · {free.length} habitación(es) libres en esas fechas</p>
           <Input placeholder="Observaciones" value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} />
-          <Button onClick={save}>Guardar cambios</Button>
+          {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+          <Button disabled={saving} onClick={save}>{saving ? 'Guardando…' : 'Guardar cambios'}</Button>
         </DialogContent>
       </Dialog>
-      <AlertDialog open={mode === "cancel" || mode === "noshow"} onOpenChange={(o) => !o && setMode(null)}>
+      <AlertDialog open={mode === "cancel" || mode === "noshow"} onOpenChange={(o) => !o && !saving && setMode(null)}>
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>{mode === "cancel" ? `Cancelar reserva ${r.id}` : `Marcar ${r.id} como no presentado`}</AlertDialogTitle>
             <AlertDialogDescription>La reserva se conserva en el historial y la habitación {r.room} queda libre para esas fechas.</AlertDialogDescription>
           </AlertDialogHeader>
           <Input placeholder="Motivo (opcional)" value={reason} onChange={(e) => setReason(e.target.value)} />
+          {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
           <AlertDialogFooter>
-            <AlertDialogCancel>Volver</AlertDialogCancel>
-            <AlertDialogAction onClick={() => (mode === "cancel" ? actions.cancelReservation(r.id, reason) : actions.markNoShow(r.id, reason))}>Confirmar</AlertDialogAction>
+            <AlertDialogCancel disabled={saving}>Volver</AlertDialogCancel>
+            <AlertDialogAction disabled={saving} onClick={async e => {
+              e.preventDefault(); setSaving(true); setError('');
+              try { if (await (mode === 'cancel' ? actions.cancelReservation(r.id, reason) : actions.markNoShow(r.id, reason))) setMode(null); else setError('No se guardó la operación. Puedes reintentar.'); }
+              catch { setError('No se guardó la operación. Comprueba la conexión y reintenta.'); }
+              finally { setSaving(false); }
+            }}>{saving ? 'Guardando…' : 'Confirmar'}</AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
@@ -318,14 +340,17 @@ export function ReportIssueDialog({ open, onOpenChange, defaultRoom }: { open: b
   const [description, setDescription] = useState(isDemo ? "Aire acondicionado no funciona." : "");
   const [photo, setPhoto] = useState(false);
   const [blocking, setBlocking] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
   useEffect(() => {
     if (!open) return;
+    setError('');
     setRoom(defaultRoom && s.rooms.some(r => r.number === defaultRoom) ? defaultRoom : isDemo && s.rooms.some(r => r.number === "204") ? "204" : "");
     setDescription(isDemo ? "Aire acondicionado no funciona." : "");
     setPhoto(false); setBlocking(false);
   }, [open, defaultRoom, s.hotel, isDemo]);
   return (
-    <Dialog open={open} onOpenChange={(o) => { onOpenChange(o); if (o && defaultRoom) setRoom(defaultRoom); }}>
+    <Dialog open={open} onOpenChange={(o) => { if (saving) return; onOpenChange(o); if (o && defaultRoom) setRoom(defaultRoom); }}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2"><Wrench className="h-4 w-4" />Reportar problema</DialogTitle>
@@ -350,7 +375,13 @@ export function ReportIssueDialog({ open, onOpenChange, defaultRoom }: { open: b
             <Camera className="h-4 w-4" />{photo ? "Foto adjunta (simulada) ✓" : "Añadir foto (simulada)"}
           </Button>}
           <label className="flex items-center justify-between rounded-xl border px-3 py-2.5 text-sm">Bloquear habitación<Switch checked={blocking} onCheckedChange={setBlocking} /></label>
-          <Button disabled={!description.trim() || !s.rooms.some(r => r.number === room)} onClick={() => { if (actions.reportIssue({ room, category, description, photo, blocking })) onOpenChange(false); }}>Crear incidencia</Button>
+          {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+          <Button disabled={saving || !description.trim() || !s.rooms.some(r => r.number === room)} onClick={async () => {
+            setSaving(true); setError('');
+            try { if (await actions.reportIssue({ room, category, description, photo, blocking })) onOpenChange(false); else setError('No se guardó la incidencia. Puedes reintentar sin perder la descripción.'); }
+            catch { setError('No se guardó la incidencia. Comprueba la conexión y reintenta.'); }
+            finally { setSaving(false); }
+          }}>{saving ? 'Guardando…' : 'Crear incidencia'}</Button>
         </div>
       </DialogContent>
     </Dialog>

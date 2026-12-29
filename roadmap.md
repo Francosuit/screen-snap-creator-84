@@ -1,5 +1,15 @@
 # Roadmap
 
+## P0.4 — cierre de seguridad exclusivamente aislado
+- [x] Reproducir y cubrir las 22 advertencias con PostgreSQL local, conservando las 341 pruebas: 385/385 aprobadas, 44 archivos.
+- [x] Preparar aislamiento de hoteles archivados, lectura por puesto, invitaciones, estancias cerradas y límites del catálogo sin reglas comerciales nuevas.
+- [x] Verificar el paquete de limpieza existente y corregir únicamente las brechas reproducidas.
+- [x] Revisar confirmaciones de persistencia, reintentos y eventos API pendientes.
+- [x] Entregar matriz de 22 avisos, propuesta económica sin restricciones arbitrarias y commit identificable.
+- [ ] Intervención productiva: bloqueada por respaldo restaurado y autorización posterior; no ejecutar en P0.4.
+
+- [ ] Política de descuentos/gratuidades: propuesta entregada, espera definición y autorización del propietario; no imponer topes arbitrarios.
+
 ## P0.2 — preparación del piloto, base `af76c0a`
 - [x] Revisar paquete exacto contra esquema/permisos reales solo por lectura, sin alterar funcionalidades.
 - [x] Revalidar 341/341 pruebas, navegador de cinco puestos y paquete completo/reversión en PostgreSQL desechable.

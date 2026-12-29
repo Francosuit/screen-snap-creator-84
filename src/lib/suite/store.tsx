@@ -883,12 +883,17 @@ function useSuiteState() {
       return true;
     };
     const collection = { ...api, roomOp, simulateStep, createReservation, updateRoom, updateHotelTimezone, changeStay, updateGuest, cancelReservation, markNoShow, editReservation, freeRooms };
-    // Cloud actions report success only after the atomic write, not optimistic UI changes.
+    // A valid real-hotel action resolves only when its own queued batch commits.
     if (!uid) return collection;
     const persisted = new Set(['createTask','checkIn','checkOut','startTask','finishTask','reportIssue','arriveIncident','roomOp','createReservation','changeStay','updateGuest','cancelReservation','markNoShow','editReservation']);
     return Object.fromEntries(Object.entries(collection).map(([name, action]) => [name, persisted.has(name) ? (...args: unknown[]) => {
+      const before = operationChain.current;
       quiet = true;
-      try { return (action as (...values: unknown[]) => unknown)(...args); }
+      try {
+        const result = (action as (...values: unknown[]) => unknown)(...args);
+        if (result === false || result instanceof Promise || operationChain.current === before) return result;
+        return operationChain.current.then(committed => committed === true ? result : false);
+      }
       finally { quiet = false; }
     } : action])) as typeof collection;
   }, [s, helpers, canEditRoomConfig, canEditHotelConfig, record, hotel.id, uid, root.user, root.accounts, clockNow]);

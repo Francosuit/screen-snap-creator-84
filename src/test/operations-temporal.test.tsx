@@ -79,7 +79,7 @@ afterEach(() => { cleanup(); vi.useRealTimers(); });
 describe('operaciones con el día real del hotel', () => {
   it('checkout crea limpieza fechada hoy, conserva desplazamientos y fija la llegada de mañana', async () => {
     const { result } = await mount();
-    await act(async () => { expect(result.current.actions.checkOut('r-base')).toBe(true); });
+    await act(async () => { expect(await result.current.actions.checkOut('r-base')).toBe(true); });
     const task = result.current.s.tasks[0];
     expect(task).toMatchObject({ day: 8, taskDate: '2026-11-18', nextCheckIn: '2026-11-19 15:00', status: 'pendiente' });
     expect(result.current.s.reservations.find(r => r.id === 'r-base')).toMatchObject({ inDay: 6, outDay: 8, createdDay: 5, stay: 'finished' });
@@ -92,8 +92,8 @@ describe('operaciones con el día real del hotel', () => {
   it('incidencias y limpiezas del hotel digital guardan la fecha real sin perder el desplazamiento', async () => {
     const { result } = await mount();
     await act(async () => {
-      expect(result.current.actions.reportIssue({ room: '101', category: 'Electricidad', description: 'PRUEBA TEMPORAL', photo: false, blocking: false })).toBe(true);
-      expect(result.current.actions.roomOp('102', 'dirty')).toBe(true);
+      expect(await result.current.actions.reportIssue({ room: '101', category: 'Electricidad', description: 'PRUEBA TEMPORAL', photo: false, blocking: false })).toBe(true);
+      expect(await result.current.actions.roomOp('102', 'dirty')).toBe(true);
     });
     expect(result.current.s.tasks).toHaveLength(2);
     for (const task of result.current.s.tasks) expect(task).toMatchObject({ day: 8, taskDate: '2026-11-18' });
@@ -115,13 +115,13 @@ describe('operaciones con el día real del hotel', () => {
     const first = await mount();
     let id = '';
     await act(async () => {
-      expect(first.result.current.actions.createReservation({ name: 'Reserva Temporal', room: '102', inDay: 9, outDay: 11, pax: 2, notes: 'PRUEBA' })).toBe(true);
+      expect(await first.result.current.actions.createReservation({ name: 'Reserva Temporal', room: '102', inDay: 9, outDay: 11, pax: 2, notes: 'PRUEBA' })).toBe(true);
     });
     const created = first.result.current.s.reservations.find(r => r.room === '102');
     if (!created) throw new Error('Falta la reserva creada');
     id = created.id;
     expect(created).toMatchObject({ inDay: 9, outDay: 11, createdDay: 8, checkInDate: '2026-11-19', checkOutDate: '2026-11-21', createdDate: '2026-11-18' });
-    await act(async () => { expect(first.result.current.actions.changeStay(id, 12)).toBe(true); });
+    await act(async () => { expect(await first.result.current.actions.changeStay(id, 12)).toBe(true); });
     expect(first.result.current.s.reservations.find(r => r.id === id)).toMatchObject({ inDay: 9, outDay: 12, createdDay: 8, checkInDate: '2026-11-19', checkOutDate: '2026-11-22', createdDate: '2026-11-18', amount: 360 });
     await waitFor(() => expect(mock.stored.reservations.find(r => r.id === id)?.checkOutDate).toBe('2026-11-22'));
     first.unmount();
@@ -135,9 +135,9 @@ describe('validaciones temporales imprescindibles', () => {
     const { result } = await mount();
     const before = result.current.s.reservations.length;
     await act(async () => {
-      expect(result.current.actions.createReservation({ name: 'Pasada', room: '102', inDay: 7, outDay: 9, pax: 2, notes: '' })).toBe(false);
-      expect(result.current.actions.createReservation({ name: 'Fraccionada', room: '102', inDay: 8.5, outDay: 10, pax: 2, notes: '' })).toBe(false);
-      expect(result.current.actions.createReservation({ name: 'Sin noches', room: '102', inDay: 8, outDay: 8, pax: 2, notes: '' })).toBe(false);
+      expect(await result.current.actions.createReservation({ name: 'Pasada', room: '102', inDay: 7, outDay: 9, pax: 2, notes: '' })).toBe(false);
+      expect(await result.current.actions.createReservation({ name: 'Fraccionada', room: '102', inDay: 8.5, outDay: 10, pax: 2, notes: '' })).toBe(false);
+      expect(await result.current.actions.createReservation({ name: 'Sin noches', room: '102', inDay: 8, outDay: 8, pax: 2, notes: '' })).toBe(false);
     });
     expect(result.current.s.reservations).toHaveLength(before);
     expect(mock.save).not.toHaveBeenCalled();
@@ -151,9 +151,9 @@ describe('validaciones temporales imprescindibles', () => {
     ];
     const { result } = await mount();
     await act(async () => {
-      expect(result.current.actions.checkIn('r-future')).toBe(false);
-      expect(result.current.actions.checkIn('r-expired')).toBe(false);
-      expect(result.current.actions.checkIn('r-current')).toBe(true);
+      expect(await result.current.actions.checkIn('r-future')).toBe(false);
+      expect(await result.current.actions.checkIn('r-expired')).toBe(false);
+      expect(await result.current.actions.checkIn('r-current')).toBe(true);
     });
     expect(result.current.s.reservations.find(r => r.id === 'r-current')?.stay).toBe('inhouse');
     expect(result.current.s.reservations.find(r => r.id === 'r-future')?.stay).toBe('none');
@@ -163,7 +163,7 @@ describe('validaciones temporales imprescindibles', () => {
   it('checkout no convierte una estancia en cero noches', async () => {
     mock.stored.reservations = [reservation({ inDay: 8, outDay: 10, stay: 'inhouse' })];
     const { result } = await mount();
-    await act(async () => { expect(result.current.actions.checkOut('r-base')).toBe(false); });
+    await act(async () => { expect(await result.current.actions.checkOut('r-base')).toBe(false); });
     expect(result.current.s.reservations[0]).toMatchObject({ stay: 'inhouse', inDay: 8, outDay: 10 });
     expect(mock.save).not.toHaveBeenCalled();
   });
@@ -211,7 +211,7 @@ describe('la demostración conserva su reloj separado', () => {
     mock.real = false;
     const { result } = await mount();
     await act(async () => {
-      expect(result.current.actions.createReservation({ name: 'Reserva Demo', room: '305', inDay: 1, outDay: 3, pax: 2, notes: '' })).toBe(true);
+      expect(await result.current.actions.createReservation({ name: 'Reserva Demo', room: '305', inDay: 1, outDay: 3, pax: 2, notes: '' })).toBe(true);
     });
     const created = result.current.s.reservations.find(r => r.room === '305' && r.inDay === 1);
     expect(created).toMatchObject({ inDay: 1, outDay: 3, createdDay: 0 });

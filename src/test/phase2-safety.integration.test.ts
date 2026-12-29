@@ -35,7 +35,7 @@ async function fixture(check: (s: Sql, hotel: string) => Promise<void>) {
       const [hotel] = await s`insert into public.hotels(org_owner,key,name) values (${O},gen_random_uuid()::text,'Only isolated phase 2') returning id`;
       const id = String(hotel?.['id']);
       await s`insert into public.hotel_rooms(hotel_id,number,floor,type,rate) values (${id},'101',1,'Doble',100)`;
-      await s`insert into public.hotel_members(hotel_id,user_id,role) values (${id},${H},'housekeeping'),(${id},${H2},'housekeeping'),(${id},${D},'director')`;
+      await s`insert into public.hotel_members(hotel_id,user_id,role,full_name) values (${id},${H},'housekeeping','Ana'),(${id},${H2},'housekeeping','Beto'),(${id},${D},'director','Otra persona')`;
       await s`update public.hotel_room_operations set data=${s.json(dirty)} where hotel_id=${id} and id='101'`;
       await s`insert into public.hotel_tasks(hotel_id,id,data) values (${id},${task.id},${s.json(task)})`;
       await check(s as unknown as Sql, id);
@@ -381,7 +381,7 @@ suite('Phase 2 local safety, production schema and narrow drafts', () => {
   const mt3 = { ...mt2, status: 'completada', endedAt: '10:30' }, inc3 = { ...inc2, status: 'resuelta', arrivedAt: '10:30', resolvedAt: '10:30' };
   const begin = [row('tasks', mt.id, mt, mt2), row('incidents', inc.id, inc, inc2)];
   const close = [row('tasks', mt.id, mt2, mt3), row('incidents', inc.id, inc2, inc3)];
-  const staff = async (s: Sql, hotel: string) => { await admin(s); await s`insert into public.hotel_members(hotel_id,user_id,role) values (${hotel},${R},'reception'),(${hotel},${M},'maintenance'),(${hotel},${V},'revenue')`; };
+  const staff = async (s: Sql, hotel: string) => { await admin(s); await s`insert into public.hotel_members(hotel_id,user_id,role,full_name) values (${hotel},${R},'reception','Recepción'),(${hotel},${M},'maintenance','Luis'),(${hotel},${V},'revenue','Revenue')`; };
   const actions = async (s: Sql, hotel: string) => (await s`select action, actor from public.audit_log where hotel_id=${hotel} and entity in ('hotel_tasks','hotel_incidents') order by id`).map(x => String(x['action']));
 
   it('housekeeping reports an incident; maintenance starts and resolves it; the history keeps every step', async () => fixture(async (s, hotel) => {
@@ -424,7 +424,7 @@ suite('Phase 2 local safety, production schema and narrow drafts', () => {
     await staff(s, hotel);
     await s`insert into public.hotel_rooms(hotel_id,number,floor,type,rate) values (${hotel},'102',1,'Doble',100)`;
     const guest = { id: 'g1', name: 'Huésped' }, stay = { id: 'R1', guestId: 'g1', room: '102', inDay: 5, outDay: 7, pax: 1, amount: 100, status: 'confirmed', stay: 'none' };
-    const clean = { ...task, id: 'T-role', room: '102' }, desk = { ...clean, dept: 'recepcion' }, oos = { number: '102', hk: 'clean', oos: false };
+    const clean = { ...task, id: 'T-role', room: '102' }, desk = { ...clean, dept: 'recepcion', assignee: '' }, oos = { number: '102', hk: 'clean', oos: false };
     const steps: Record<string, object[]> = {
       booking: [row('guests', 'g1', null, guest), row('reservations', 'R1', null, stay)],
       cleaning: [row('tasks', clean.id, null, clean)], deskTask: [row('tasks', desk.id, null, desk)],
@@ -463,7 +463,7 @@ suite('Phase 2 local safety, production schema and narrow drafts', () => {
         const s = raw as unknown as Sql; await admin(s);
         hotel = String((await s`insert into public.hotels(org_owner,key,name) values (${O},gen_random_uuid()::text,'Isolated technicians') returning id`)[0]?.['id']);
         await s`insert into public.hotel_rooms(hotel_id,number,floor,type,rate) values (${hotel},'101',1,'Doble',100)`;
-        await s`insert into public.hotel_members(hotel_id,user_id,role) values (${hotel},${M},'maintenance'),(${hotel},${H},'maintenance')`;
+        await s`insert into public.hotel_members(hotel_id,user_id,role,full_name) values (${hotel},${M},'maintenance','Luis'),(${hotel},${H},'maintenance','Luis')`;
         await as(s, M); await apply(s, hotel, report);
       });
       const run = (db: ReturnType<typeof client>, uid: string) => db.begin(async raw => { const s = raw as unknown as Sql; await as(s, uid); await apply(s, hotel, begin); });

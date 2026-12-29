@@ -308,8 +308,18 @@ BEGIN
       IF NOT public.has_hotel_role(NEW.hotel_id,auth.uid(),ARRAY['owner','director','reception']::public.hotel_role[]) AND target.user_id<>auth.uid() THEN
         RAISE EXCEPTION 'Staff can assign only themselves' USING ERRCODE='42501';
       END IF;
-    ELSIF NEW.data->>'kind'='general' AND COALESCE(NEW.data->>'assignee','')<>'' THEN
-      RAISE EXCEPTION 'Free tasks require a verified assignee or no assignee' USING ERRCODE='42501';
+    ELSIF COALESCE(NEW.data->>'assignee','')<>'' THEN
+      -- Preserve untouched legacy labels. A changed/new label without an identity can only
+      -- be the caller taking their own operational task, never a fabricated colleague.
+      IF NEW.data->>'kind'='general' OR NOT EXISTS (
+        SELECT 1 FROM public.hotel_members m LEFT JOIN public.profiles p ON p.id=m.user_id
+        WHERE m.hotel_id=NEW.hotel_id AND m.active AND
+          (m.user_id=auth.uid() OR public.has_hotel_role(NEW.hotel_id,auth.uid(),ARRAY['owner','director','reception']::public.hotel_role[]))
+          AND (m.role IN ('owner','director') OR (m.role='housekeeping' AND NEW.data->>'dept'='housekeeping') OR
+            (m.role='maintenance' AND NEW.data->>'dept'='mantenimiento') OR (m.role='reception' AND NEW.data->>'dept' IN ('recepcion','housekeeping','revenue')))
+          AND (m.modules IS NULL OR 'tareas'=ANY(m.modules))
+          AND NEW.data->>'assignee'=COALESCE(NULLIF(m.full_name,''),NULLIF(p.display_name,''),NULLIF(m.email,''),auth.uid()::text)
+      ) THEN RAISE EXCEPTION 'Task requires a verified assignee or the caller taking it' USING ERRCODE='42501'; END IF;
     END IF;
   END IF;
   IF NEW.data->>'dept'='housekeeping' AND COALESCE(NEW.data->>'kind','')<>'general' THEN

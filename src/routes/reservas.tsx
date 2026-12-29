@@ -9,6 +9,7 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { cn } from "@/lib/utils";
 import { dayDate, eur, fmtDay, resDisplay, useSuite } from "@/lib/suite/store";
 import { dragToStay, stayAmount } from "@/lib/suite/data";
+import { roomIntervals } from "@/lib/suite/occupancy";
 
 /** Reservas/Calendario "today": the same shared hotel clock used by operations. */
 function useToday() { return useSuite().today; }
@@ -159,13 +160,14 @@ function Timeline({ ids, onOpen }: { ids: Set<string>; onOpen: (id: string) => v
                   onPointerEnter={() => { if (sel && sel.room === room.number) setSel({ ...sel, b: d }); }} />;
               })}
               {(() => { const st = sel && sel.room === room.number ? dragToStay(sel.a, sel.b, today) : null; return st && <div data-testid="drag-label" className="pointer-events-none absolute -top-5 z-10 whitespace-nowrap rounded bg-foreground px-1.5 text-[10px] text-background" style={{ left: 72 + (st.inDay - START) * W }}>{st.nights} noche(s) · {fmtDay(st.inDay, today)} → {fmtDay(st.outDay, today)} · {stayAmount(room.rate, st.nights)} €</div>; })()}
-              {s.reservations.filter((r) => r.room === room.number && ids.has(r.id) && r.outDay > START && r.inDay < START + DAYS).map((r) => {
+              {s.reservations.filter((r) => ids.has(r.id)).flatMap(r => roomIntervals(r).filter(i => i.room === room.number && i.to > START && i.from < START + DAYS).map(interval => ({ r, interval }))).map(({ r, interval }) => {
                 // Bars run from mid check-in day to mid check-out day, so same-day turnovers never overlap
-                const out = rs?.id === r.id ? rs.out : r.outDay;
-                const from = Math.max(r.inDay - START + 0.5, 0), to = Math.min(out - START + 0.5, DAYS);
-                const editable = r.status === "confirmed" && r.stay !== "finished";
+                const final = interval.room === r.room && interval.to === r.outDay;
+                const out = final && rs?.id === r.id ? rs.out : interval.to;
+                const from = Math.max(interval.from - START + 0.5, 0), to = Math.min(out - START + 0.5, DAYS);
+                const editable = final && r.status === "confirmed" && r.stay !== "finished";
                 return (
-                  <button key={r.id} onClick={() => onOpen(r.id)} title={`${guest(r.guestId).name} · ${r.channel} · ${resDisplay(r, today)}`}
+                  <button key={`${r.id}-${interval.from}`} onClick={() => onOpen(r.id)} title={`${guest(r.guestId).name} · Hab. ${interval.room} · ${r.channel} · ${resDisplay(r, today)}`}
                     style={{ left: 72 + from * W, width: Math.max((to - from) * W - 3, 6), background: CH_COLOR[r.channel] ?? "var(--ch-manual)" }}
                     className={cn("absolute top-1.5 h-8 truncate rounded-md px-2 text-left text-xs font-medium text-primary-foreground shadow-sm transition hover:brightness-110", BAR[resDisplay(r, today)])}>
                     {guest(r.guestId).name}{rs?.id === r.id && ` · ${out - r.inDay} noches`}

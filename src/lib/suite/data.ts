@@ -2,6 +2,7 @@
 // Demo "today" = Tuesday 10 Nov 2026 (day offset 0). Demo clock starts 13:15.
 
 import type { FurnitureItem } from "./layout";
+import { occupiesRange, roomIntervals } from "./occupancy";
 
 export type RoleKey = "owner" | "director" | "reception" | "housekeeping" | "maintenance" | "revenue";
 export type HotelKey = string;
@@ -80,6 +81,12 @@ export interface Reservation {
   checkInDate?: string; checkOutDate?: string; createdDate?: string;
   /** Per-reservation event history (creation, edits, cancellation, check-in/out). */
   history?: { at: string; day: number; actor: string; text: string }[];
+  /** Append-only mid-stay moves; room remains the current assignment. */
+  transfers?: RoomTransfer[];
+}
+export interface RoomTransfer {
+  id: string; fromRoom: string; toRoom: string; day: number; at: string;
+  reason: string; userId: string; actor: string;
 }
 export interface Task {
   id: string; title: string; room: string; assignee: string; dept: Dept; priority: Priority;
@@ -346,7 +353,9 @@ export function checkStayChange(list: Reservation[], id: string, outDay: number,
   if (!Number.isInteger(outDay)) return { error: "La salida debe ser un día de calendario válido" };
   if (outDay <= r.inDay) return { error: "La estancia debe tener al menos 1 noche" };
   if (today !== undefined && outDay < today) return { error: "La salida no puede ser anterior a hoy" };
-  const clash = list.find((x) => x.id !== id && x.room === r.room && x.status === "confirmed" && x.stay !== "finished" && x.inDay < outDay && r.inDay < x.outDay);
+  const candidate = { ...r, outDay };
+  if (outDay <= (r.transfers?.at(-1)?.day ?? r.inDay)) return { error: "La salida debe ser posterior al último traslado" };
+  const clash = list.find((x) => x.id !== id && roomIntervals(candidate).some(i => occupiesRange(x, i.room, i.from, i.to)));
   if (clash) return { error: `Choca con la reserva ${clash.id}` };
   return { amount: stayAmount(nightly, outDay - r.inDay) };
 }

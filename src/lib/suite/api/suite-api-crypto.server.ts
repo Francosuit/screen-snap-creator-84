@@ -96,6 +96,13 @@ export async function signSuiteBody(
   );
   return `sha256=${hex(new Uint8Array(await crypto.subtle.sign("HMAC", key, encoder.encode(`${timestamp}.${body}`))))}`;
 }
+/** v2 catalog requests bind the signature to method, path, all query values and body. */
+export function canonicalSuiteRequest(method: string, url: string, body = ""): string {
+  const parsed = new URL(url);
+  parsed.searchParams.sort();
+  const query = parsed.searchParams.toString();
+  return `v2\n${method.toUpperCase()}\n${parsed.pathname}${query ? `?${query}` : ""}\n${body}`;
+}
 export async function verifySuiteSignature(
   body: string,
   headers: Headers,

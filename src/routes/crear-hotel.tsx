@@ -1,5 +1,5 @@
 import { FACADE_PRIMARY, FACADE_SECONDARY, facadeVars, type Facade } from "@/lib/suite/facade";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { Check, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -96,6 +96,9 @@ function Builder() {
   const navigate = useNavigate();
   const timeZones = useMemo(timeZoneOptions, []);
   const [step, setStep] = useState(0);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const creationId = useRef("");
   const [h, setH] = useState({ name: "", category: "4★", address: "", city: org?.city ?? "", description: "", checkIn: "14:00", checkOut: "12:00", timezone: DEFAULT_TZ });
   const [floors, setFloors] = useState(3);
   const [facade, setFacade] = useState<Facade>({ primary: FACADE_PRIMARY[0].v, secondary: FACADE_SECONDARY[0].v });
@@ -127,10 +130,16 @@ function Builder() {
   const toggle = (list: string[], set: (v: string[]) => void, v: string) => set(list.includes(v) ? list.filter((x) => x !== v) : [...list, v]);
   const canNext = step !== 0 || (h.name.trim() && h.city.trim());
 
-  const build = () => {
-    const created = actions.createHotel({ ...h, floors: floorList, rooms, zones, departments: depts, facade });
-    if (!created) return;
-    navigate({ to: "/hotel" });
+  const build = async () => {
+    if (saving) return;
+    setSaving(true); setError("");
+    creationId.current ||= crypto.randomUUID();
+    try {
+      const created = await actions.createHotel({ ...h, floors: floorList, rooms, zones, departments: depts, facade, creationId: creationId.current });
+      if (created) await navigate({ to: "/hotel" });
+      else setError("No se confirmó el alta. Revisa los datos y reintenta sin perder la configuración.");
+    } catch { setError("No se confirmó el alta. Comprueba la conexión y reintenta."); }
+    finally { setSaving(false); }
   };
 
   return (
@@ -253,11 +262,12 @@ function Builder() {
           )}
         </div>
 
+        {error && <p role="alert" className="mt-4 text-sm text-destructive">{error}</p>}
         <div className="mt-6 flex justify-between">
-          <Button variant="outline" disabled={step === 0} onClick={() => setStep(step - 1)}>Atrás</Button>
+          <Button variant="outline" disabled={step === 0 || saving} onClick={() => setStep(step - 1)}>Atrás</Button>
           {step < STEPS.length - 1
             ? <Button disabled={!canNext} onClick={() => setStep(step + 1)}>Continuar</Button>
-            : <Button size="lg" onClick={build}><Sparkles className="mr-2 h-4 w-4" />Construir mi hotel digital</Button>}
+            : <Button size="lg" disabled={saving} onClick={build}><Sparkles className="mr-2 h-4 w-4" />{saving ? "Guardando hotel…" : "Construir mi hotel digital"}</Button>}
         </div>
       </div>
     </div>

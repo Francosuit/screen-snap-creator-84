@@ -131,6 +131,49 @@ describe('operaciones con el día real del hotel', () => {
 });
 
 describe('validaciones temporales imprescindibles', () => {
+  it('transfer commits one original booking, immutable move, origin cleaning and unchanged amount; reload preserves it', async () => {
+    mock.stored.reservations = [reservation({ amount: 301.50 })];
+    const first = await mount();
+    await act(async () => { expect(await first.result.current.actions.editReservation('r-base', { room: '102', inDay: 6, outDay: 9, pax: 2, notes: '', transferReason: 'Ruido' })).toBe(true); });
+    expect(mock.stored.reservations).toHaveLength(1);
+    expect(mock.stored.reservations[0]).toMatchObject({ id: 'r-base', inDay: 6, outDay: 9, room: '102', amount: 301.50, transfers: [{ fromRoom: '101', toRoom: '102', day: 8, reason: 'Ruido', userId: 'temporal-user' }] });
+    expect(mock.stored.tasks).toHaveLength(1);
+    expect(mock.stored.room_operations.find(x => x.number === '101')?.hk).toBe('dirty');
+    first.unmount(); const second = await mount();
+    expect(second.result.current.s.reservations[0]?.transfers).toHaveLength(1);
+    expect(second.result.current.actions.freeRooms(8, 9).map(x => x.number)).toEqual(['101']);
+  });
+
+  it('a rejected transfer keeps the persisted assignment and can be retried without duplicate tasks', async () => {
+    mock.stored.reservations = [reservation({})];
+    const first = await mount(); const save = mock.save.getMockImplementation();
+    mock.save.mockRejectedValueOnce(new Error('Disconnected'));
+    const edit = { room: '102', inDay: 6, outDay: 9, pax: 2, notes: '', transferReason: 'Avería' };
+    await act(async () => { expect(await first.result.current.actions.editReservation('r-base', edit)).toBe(false); });
+    await waitFor(() => expect(first.result.current.s.reservations[0]?.room).toBe('101'));
+    expect(mock.stored.tasks).toHaveLength(0); expect(mock.stored.reservations[0]?.transfers).toBeUndefined();
+    mock.save.mockImplementation(save!);
+    await act(async () => { expect(await first.result.current.actions.editReservation('r-base', edit)).toBe(true); });
+    expect(mock.stored.tasks).toHaveLength(1); expect(mock.stored.reservations[0]?.transfers).toHaveLength(1);
+  });
+
+  it('requires a reason and clean destination before a transfer can enter the queue', async () => {
+    const { result } = await mount();
+    const edit = { room: '102', inDay: 6, outDay: 9, pax: 2, notes: '' };
+    await act(async () => { expect(await result.current.actions.editReservation('r-base', edit)).toBe(false); });
+    expect(mock.save).not.toHaveBeenCalled();
+    await act(async () => { expect(await result.current.actions.roomOp('102', 'dirty')).toBe(true); });
+    mock.save.mockClear();
+    await act(async () => { expect(await result.current.actions.editReservation('r-base', { ...edit, transferReason: 'Ruido' })).toBe(false); });
+    expect(mock.save).not.toHaveBeenCalled();
+  });
+
+  it('cannot combine a mid-stay move with changed dates', async () => {
+    const { result } = await mount();
+    await act(async () => { expect(await result.current.actions.editReservation('r-base', { room: '102', inDay: 6, outDay: 10, pax: 2, notes: '', transferReason: 'Ruido' })).toBe(false); });
+    expect(mock.save).not.toHaveBeenCalled(); expect(mock.stored.reservations[0]?.room).toBe('101');
+  });
+
   it('new bookings respect configured capacity before creating guest or reservation', async () => {
     const { result } = await mount();
     const guests = result.current.s.guests.length;

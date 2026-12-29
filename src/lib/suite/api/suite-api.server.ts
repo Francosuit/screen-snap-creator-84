@@ -9,8 +9,9 @@ import {
   signSuiteBody,
   verifySuiteSignature,
   equalHex,
+  canonicalSuiteRequest,
 } from "./suite-api-crypto.server";
-import { suiteApiRequestBody, suiteApiDateQuery, suiteApiReadPage } from "./suite-api-contracts";
+import { suiteApiRequestBody, suiteApiDateQuery, suiteApiReadPage, suiteCatalogQuery, suiteCatalogResource } from "./suite-api-contracts";
 import type {
   CreateSuiteApiInput,
   ConfigureSuiteApiInput,
@@ -496,6 +497,73 @@ export async function handleSuiteApiRead(
   const availability = distributionSnapshot(calendars.valid, snapshot.rooms as never, date);
   await recordRead();
   return responseFor({ hotelId: auth.row.hotel_id, date, availability, excludedZeroNight: calendars.zeroNight }, 200);
+}
+
+/** Existing Suite credentials/authorization; v2 request-bound, read-only catalog extension. */
+export async function handleSuiteCatalogRead(
+  admin: SuiteAdmin, integrationId: string, resource: string, request: Request,
+  root: string, now = new Date(),
+): Promise<Response> {
+  if (!suiteCatalogResource.safeParse(resource).success) return responseFor({ error: "unknown_resource" }, 404);
+  if (request.headers.get("X-Suite-API-Version") !== "2") return responseFor({ error: "unsupported_api_version" }, 400);
+  const auth = await authenticateSuiteRequest(admin, integrationId, canonicalSuiteRequest(request.method, request.url), request.headers, root, now);
+  if ("response" in auth) return auth.response;
+  if (!auth.row.permissions.includes("availability:read")) return responseFor({ error: "permission_denied" }, 403);
+  const url = new URL(request.url);
+  if ([...url.searchParams.keys()].some(k => url.searchParams.getAll(k).length !== 1)) return responseFor({ error: "invalid_query" }, 400);
+  const parsed = suiteCatalogQuery.safeParse(Object.fromEntries(url.searchParams));
+  if (!parsed.success) return responseFor({ error: "invalid_query" }, 400);
+  const { limit, cursor, date, type, room } = parsed.data;
+  if (resource === "inventory" && !date) return responseFor({ error: "invalid_date" }, 400);
+  const store = supabaseInboundStore(admin);
+  const hotel = await store.hotel(auth.row.hotel_id);
+  if (!hotel || hotel.organizationId !== auth.row.organization_id) return responseFor({ error: "hotel_unavailable" }, 403);
+  const envelope = { apiVersion: "2", hotelId: hotel.id };
+  let output: Record<string, unknown>;
+  if (resource === "hotel") {
+    const { data, error } = await admin.from("hotels")
+      .select("id,name,address,city,category,check_in,check_out,timezone,zones")
+      .eq("id", hotel.id).eq("archived", false).maybeSingle();
+    if (error || !data) return responseFor({ error: "temporary_failure" }, 503);
+    output = { ...envelope, hotel: { name: data.name, address: data.address, city: data.city, category: data.category,
+      checkIn: data.check_in, checkOut: data.check_out, timezone: data.timezone, zones: data.zones } };
+  } else {
+    const records: Record<string, any>[] = [];
+    let after = cursor;
+    while (records.length < limit + 1) {
+      let query = admin.from("hotel_rooms").select("number,floor,type,rate,capacity,beds,bath,terrace,view,sqm,extras")
+        .eq("hotel_id", hotel.id).eq("archived", false).order("number", { ascending: true }).limit(limit + 1 - records.length);
+      if (after) query = query.gt("number", after);
+      if (type) query = query.eq("type", type);
+      if (room) query = query.eq("number", room);
+      const { data, error } = await query;
+      if (error) return responseFor({ error: "temporary_failure" }, 503);
+      if (!data.length) break;
+      records.push(...data); after = data[data.length - 1]?.number;
+    }
+    const hasMore = records.length > limit;
+    const page = records.slice(0, limit);
+    const pagination = { limit, hasMore, nextCursor: hasMore ? page.at(-1)?.['number'] ?? null : null };
+    if (resource === "rooms") {
+      output = { ...envelope, rooms: page.map(r => ({ number: r['number'], floor: r['floor'], category: r['type'], capacity: r['capacity'],
+        beds: r['beds'], bath: r['bath'], terrace: r['terrace'], view: r['view'], sqm: r['sqm'], extras: r['extras'] })), pagination };
+    } else if (resource === "rates") {
+      output = { ...envelope, rates: page.map(r => ({ room: r['number'], category: r['type'], amount: Number(r['rate']), currency: "EUR", basis: "stored_room_base", date: date ?? null })),
+        restrictions: null, restrictionsStatus: "not_configured", pagination };
+    } else {
+      const snapshot = await store.load(hotel.id, "__read__", "__guest__");
+      const calendars = partitionInvalidCalendars(snapshot.reservations);
+      if (calendars.blocking.length) return responseFor({ error: "invalid_pms_calendar", reservationIds: calendars.blocking }, 422);
+      const wanted = new Set(page.map(r => String(r['number'])));
+      const availability = distributionSnapshot(calendars.valid, snapshot.rooms as never, date!).filter(r => wanted.has(r.room));
+      output = { ...envelope, date, inventory: availability, pagination, excludedZeroNight: calendars.zeroNight };
+    }
+  }
+  const { error } = await admin.from("suite_api_events").insert({ integration_id: auth.row.id, hotel_id: hotel.id,
+    event_id: `read-${crypto.randomUUID()}`, event_type: `catalog.${resource}.read`, direction: "outbound", status: "applied",
+    payload_hash: await sha256Hex(canonicalSuiteRequest(request.method, request.url)), http_status: 200, processed_at: now.toISOString() });
+  if (error) return responseFor({ error: "temporary_failure" }, 503);
+  return responseFor(output, 200);
 }
 
 export async function testSuiteApiCredential(

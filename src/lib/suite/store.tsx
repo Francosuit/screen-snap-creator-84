@@ -29,6 +29,7 @@ import {
 import { SuiteCtx } from "./context";
 import { DEFAULT_TZ, hotelToday, hotelMinutes, hotelTime, isTimeZone, offsetToYmd, ymdToOffset } from "./clock";
 import { availableRooms, canCancel, canNoShow, checkReservationEdit, withEvent, type ResEdit } from "./reservations";
+import { occupiesRange } from "./occupancy";
 import { syncReservationCalendar, withReservationCalendar, withTaskCalendar } from "./temporal";
 import { deriveRoomState } from "./room-state";
 import { avgNightly } from "./revenue";
@@ -248,7 +249,7 @@ function useSuiteState() {
       hotels.forEach((h) => { const d = root.data[h.id]; if (d) data[h.id] = d; });
       const state = JSON.parse(JSON.stringify({ account: { ...account, password: "" }, hotels, data }));
       saveChain.current = saveChain.current.catch(() => undefined).then(async () => {
-        if (!sameIdentity(uid, currentUid.current) || remoteLoaded.current !== uid) return;
+        if (!sameIdentity(uid, currentUid.current) || remoteLoaded.current !== uid || !isLatest(seq, saveSeq.current)) return;
         const { error } = await supabase.from("company_worlds").upsert({ owner_id: uid, name: "Mi Isla", state }, { onConflict: "owner_id" });
         if (!sameIdentity(uid, currentUid.current) || !isLatest(seq, saveSeq.current)) return;
         if (error) { setCloud("error"); toast.error("Error al guardar en la nube", { description: planLimitMessage(error) ?? error.message }); return; }
@@ -446,11 +447,12 @@ function useSuiteState() {
         }
       },
       signOut: () => { currentUid.current = null; remoteLoaded.current = null; saveSeq.current++; setUid(null); setRoot(initialRoot()); supabase.auth.signOut(); },
-      createHotel: (input: { name: string; address: string; city: string; category: string; description?: string; floors: Floor[]; rooms: Room[]; zones?: string[]; departments?: string[]; checkIn?: string; checkOut?: string; timezone?: string; facade?: { primary: string; secondary: string } }) => {
+      createHotel: (input: { name: string; address: string; city: string; category: string; description?: string; floors: Floor[]; rooms: Room[]; zones?: string[]; departments?: string[]; checkIn?: string; checkOut?: string; timezone?: string; creationId?: string; facade?: { primary: string; secondary: string } }) => {
         if (!uid || remoteLoaded.current !== uid || !root.user || (record && record.org_owner !== uid)) { say.error("Inicia sesión como propietario para crear un hotel"); return; }
         const timezone = input.timezone ?? DEFAULT_TZ;
         if (!isTimeZone(timezone)) { say.error("Selecciona una zona horaria válida"); return; }
-        const hid = id("h");
+        if (!input.name.trim() || !input.city.trim() || !input.rooms.length || new Set(input.rooms.map(r => r.number)).size !== input.rooms.length || input.rooms.some(r => validateRoomEdit(r) || !input.floors.some(f => f.number === r.floor))) { say.error("Revisa nombre, ciudad, habitaciones y plantas"); return; }
+        const hid = input.creationId ?? id("h");
         const h: Hotel = {
           id: hid, name: input.name, address: input.address, city: input.city, category: input.category, description: input.description ?? "",
           rooms: input.rooms.length, floors: input.floors, owner: root.user, status: "activo", zones: input.zones ?? [], departments: input.departments ?? [], checkIn: input.checkIn ?? "14:00", checkOut: input.checkOut ?? "12:00", timezone,
@@ -459,8 +461,38 @@ function useSuiteState() {
         };
         const d = emptyData(input.rooms);
         d.log = [{ id: id("l"), time: fmtClock(uid ? clockNow : START_CLOCK), actor: "Suite", text: `Hotel digital generado: ${input.floors.length} plantas · ${input.rooms.length} habitaciones · ${(input.zones ?? []).length} zonas.`, kind: "suite" }];
-        setRoot((r) => ({ ...r, hotel: hid, hotels: [...r.hotels, h], data: { ...r.data, [hid]: d } }));
-        return hid;
+        const identity = uid;
+        const seq = ++saveSeq.current;
+        setCloud("pending");
+        const committed = saveChain.current.catch(() => undefined).then(async () => {
+          if (!sameIdentity(identity, currentUid.current) || remoteLoaded.current !== identity) return;
+          const latest = rootRef.current;
+          const account = latest.accounts?.find(a => a.email === latest.user);
+          if (!account) return;
+          const own = latest.hotels.filter(x => x.owner === latest.user && x.id !== hid);
+          const hotels = [...own, h];
+          const data = Object.fromEntries(hotels.map(x => [x.id, x.id === hid ? d : latest.data[x.id]]));
+          try {
+            const { error } = await supabase.from("company_worlds").upsert({ owner_id: identity, name: "Mi Isla", state: JSON.parse(JSON.stringify({ account: { ...account, password: "" }, hotels, data })) }, { onConflict: "owner_id" });
+            if (error) throw new Error(planLimitMessage(error) ?? error.message);
+            let cfg = await loadConfig();
+            if (!cfg) throw new Error("No se pudo comprobar el hotel guardado");
+            if (await persistHotelTimezones(hotels, cfg)) cfg = await loadConfig();
+            const saved = cfg?.hotels.find(x => x.key === hid && x.org_owner === identity && !x.archived);
+            if (!saved || cfg?.rooms.filter(x => x.hotel_id === saved.id && !x.archived).length !== input.rooms.length) throw new Error("No se pudo confirmar el hotel y sus habitaciones. Reintenta sin cambiar los datos.");
+            if (!sameIdentity(identity, currentUid.current) || remoteLoaded.current !== identity) return;
+            const current = rootRef.current;
+            const updated = { ...current, hotel: hid, hotels: [...current.hotels.filter(x => x.id !== hid), h], data: { ...current.data, [hid]: d } };
+            rootRef.current = updated; setConfig(cfg); setRoot(updated);
+            if (isLatest(seq, saveSeq.current)) setCloud("saved");
+            return hid;
+          } catch (error) {
+            if (sameIdentity(identity, currentUid.current)) { setCloud("error"); say.error("No se confirmó el alta del hotel", { description: error instanceof Error ? error.message : "Comprueba la conexión y reintenta" }); }
+            return;
+          }
+        });
+        saveChain.current = committed;
+        return committed;
       },
       setSim: (on: boolean) => { if (!uid) setRoot((r) => ({ ...r, sim: on })); },
       readAll: () => setS((p) => ({ ...p, notifications: p.notifications.map((n) => (n.roles.includes(p.role) ? { ...n, read: true } : n)) })),
@@ -743,7 +775,7 @@ function useSuiteState() {
         say.error(`La habitación ${room.number} admite ${room.capacity} personas`);
         return false;
       }
-      const clash = s.reservations.find((x) => x.room === input.room && x.status === "confirmed" && x.stay !== "finished" && x.inDay < input.outDay && input.inDay < x.outDay);
+      const clash = s.reservations.find((x) => occupiesRange(x, input.room, input.inDay, input.outDay));
       if (clash) { say.error(`Habitación ${input.room} ocupada en esas fechas`, { description: `Choca con ${clash.id}` }); return false; }
       const gid = existing?.id ?? id("g");
       const g: Guest = existing ?? { id: gid, name: input.name.trim(), doc: "—", phone: "—", email: "—", lang: "—", companions: [], notes: "", country: "—", messaging: false };
@@ -785,10 +817,22 @@ function useSuiteState() {
     const markNoShow = (rid: string, reason = "") => closeReservation(rid, "noshow", reason);
     /** Full edit: dates, room (moves mid-stay leave the old room dirty with a cleaning task), pax and notes */
     const editReservation = (rid: string, e: ResEdit) => {
-      const r = rootRef.current.data[hotel.id]?.reservations.find((x) => x.id === rid);
-      const res = checkReservationEdit(s.reservations, s.rooms, rid, e, T);
+      const latest = rootRef.current.data[hotel.id];
+      const r = latest?.reservations.find((x) => x.id === rid);
+      const res = checkReservationEdit(latest?.reservations ?? [], latest?.rooms ?? [], rid, e, T);
       if ("error" in res) { say.error(res.error); return false; }
       if (!r) return false;
+      const moveInHouse = res.moved && r.stay === "inhouse";
+      if (moveInHouse) {
+        if (!e.transferReason?.trim()) { say.error("Indica el motivo del traslado"); return false; }
+        if (e.inDay !== r.inDay || e.outDay !== r.outDay) { say.error("Modifica las fechas por separado antes del traslado"); return false; }
+        const destination = latest?.rooms.find(x => x.number === e.room);
+        if (!destination || destination.hk !== "clean" || latest?.incidents.some(x => x.room === e.room && x.blocking && x.status !== "resuelta") || latest?.reservations.some(x => x.id !== rid && x.room === e.room && x.stay === "inhouse")) {
+          say.error("La habitación de destino no está lista para alojar al huésped"); return false;
+        }
+        // Reversible commercial default: a physical move does not reprice the contracted stay.
+        res.amount = r.amount;
+      }
       const parts: string[] = [];
       if (e.room !== r.room) parts.push(`habitación ${r.room} → ${e.room}`);
       if (e.inDay !== r.inDay) parts.push(`entrada ${fmtDay(r.inDay, T).toLowerCase()} → ${fmtDay(e.inDay, T).toLowerCase()}`);
@@ -797,12 +841,12 @@ function useSuiteState() {
       if (e.notes.trim() !== r.notes) parts.push("observaciones");
       if (!parts.length) { say("Sin cambios"); return true; }
       if (res.amount !== r.amount) parts.push(`importe ${r.amount} € → ${res.amount} €`);
-      const moveInHouse = res.moved && r.stay === "inhouse";
+      const transfer = moveInHouse ? { id: id("move"), fromRoom: r.room, toRoom: e.room, day: T, at: new Date(now).toISOString(), reason: e.transferReason!.trim(), userId: uid ?? "demo", actor } : null;
       const task: Task | null = moveInHouse ? stampTask({ id: id("T"), title: "Limpieza tras cambio de habitación", room: r.room, assignee: "", dept: "housekeeping", priority: "media", day: T, deadline: fmtClock(s.clock + 120), status: "pendiente", kind: "limpieza", comments: `Huésped trasladado a ${e.room}.` }) : null;
       setS((p) => notify(push({
         ...p,
-        reservations: p.reservations.map((x) => x.id === rid ? withEvent(syncReservationCalendar({ ...x, room: e.room, inDay: e.inDay, outDay: e.outDay, pax: e.pax, notes: e.notes.trim(), amount: res.amount }), { at: fmtClock(actionClock(p)), day: T, actor, text: `Editada: ${parts.join(" · ")}` }) : x),
-        rooms: moveInHouse ? p.rooms.map((x) => x.number === r.room ? { ...x, hk: "dirty" } : x) : p.rooms,
+        reservations: p.reservations.map((x) => x.id === rid ? withEvent(syncReservationCalendar({ ...x, room: e.room, inDay: e.inDay, outDay: e.outDay, pax: e.pax, notes: e.notes.trim(), amount: res.amount, ...(transfer ? { transfers: [...(x.transfers ?? []), transfer] } : {}) }), { at: fmtClock(actionClock(p)), day: T, actor, text: `Editada: ${parts.join(" · ")}${transfer ? ` · motivo: ${transfer.reason}` : ""}` }) : x),
+        rooms: moveInHouse ? p.rooms.map((x) => x.number === r.room ? { ...x, hk: x.hk === "cleaning" && p.tasks.some(t => t.room === r.room && isCleaningTask(t) && t.status === "en_proceso") ? "cleaning" : "dirty" } : x) : p.rooms,
         tasks: task && !p.tasks.some((t) => t.room === r.room && isCleaningTask(t) && t.status !== "completada") ? [task, ...p.tasks] : p.tasks,
       }, [{ actor, text: `Reserva ${rid} editada: ${parts.join(" · ")}.`, kind: "human" }]),
       moveInHouse ? ["reception", "housekeeping", "owner", "director"] : ["reception", "owner", "director"], moveInHouse ? `Cambio de habitación ${r.room} → ${e.room}. Limpieza pendiente en ${r.room}.` : `Reserva ${rid} actualizada.`, "info"));

@@ -1,6 +1,7 @@
 import type { Reservation, Room } from "./data";
 import { stayAmount } from "./data";
 import { avgNightly } from "./revenue";
+import { occupiesRange, roomIntervals } from "./occupancy";
 
 /** One persisted event in a reservation's own history. */
 export interface ResEvent { at: string; day: number; actor: string; text: string }
@@ -15,10 +16,10 @@ export function canNoShow(r: Reservation, today: number): boolean { return canCa
 /** Rooms free for the whole range [inDay, outDay), optionally ignoring one reservation. */
 export function availableRooms(list: Reservation[], rooms: Room[], inDay: number, outDay: number, ignoreId?: string): Room[] {
   if (!Number.isInteger(inDay) || !Number.isInteger(outDay) || outDay <= inDay) return [];
-  return rooms.filter((rm) => !rm.oos && !list.some((x) => x.id !== ignoreId && x.room === rm.number && blocksRoom(x) && x.inDay < outDay && inDay < x.outDay));
+  return rooms.filter((rm) => !rm.oos && !list.some((x) => x.id !== ignoreId && occupiesRange(x, rm.number, inDay, outDay)));
 }
 
-export interface ResEdit { room: string; inDay: number; outDay: number; pax: number; notes: string }
+export interface ResEdit { room: string; inDay: number; outDay: number; pax: number; notes: string; transferReason?: string }
 
 /** Validates a full reservation edit. In-house stays keep their arrival; a room change then means a move from today. */
 export function checkReservationEdit(list: Reservation[], rooms: Room[], id: string, e: ResEdit, today: number): { amount: number; moved: boolean } | { error: string } {
@@ -36,7 +37,9 @@ export function checkReservationEdit(list: Reservation[], rooms: Room[], id: str
   const moved = e.room !== r.room;
   // A move mid-stay only needs the new room from today on.
   const from = r.stay === "inhouse" && moved ? today : e.inDay;
-  const clash = list.find((x) => x.id !== id && x.room === e.room && blocksRoom(x) && x.inDay < e.outDay && from < x.outDay);
+  if (r.transfers?.length && e.outDay <= (r.transfers.at(-1)?.day ?? r.inDay)) return { error: "La salida debe ser posterior al último traslado" };
+  const intervals = moved ? [{ room: e.room, from, to: e.outDay }] : roomIntervals({ ...r, inDay: e.inDay, outDay: e.outDay });
+  const clash = list.find((x) => x.id !== id && intervals.some(i => occupiesRange(x, i.room, i.from, i.to)));
   if (clash) return { error: `Habitación ${e.room} ocupada: choca con ${clash.id}` };
   const nights = e.outDay - e.inDay;
   // Notes/pax edits must not reprice the stay; retain fractional nightly averages on date changes.

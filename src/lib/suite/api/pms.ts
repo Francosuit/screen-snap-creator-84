@@ -3,6 +3,7 @@ import { availableRooms } from '../reservations';
 import { offsetToYmd, ymdToOffset } from '../clock';
 import { withReservationCalendar } from '../temporal';
 import { counts, nightlyRates } from '../revenue';
+import { roomIntervals } from '../occupancy';
 import { calendarDate, reservationChange } from './contracts';
 import type { DistributionDay } from './contracts';
 
@@ -51,7 +52,8 @@ export function prepareReservationChange(input: unknown) {
 /** Export existing rows without mutation; conflicts in absolute/legacy dates stop export. No guest PII. */
 export function reservationSnapshot(reservation: Reservation) {
   const r = withReservationCalendar(reservation);
-  return { localId: r.id, room: r.room, checkInDate: r.checkInDate, checkOutDate: r.checkOutDate, pax: r.pax, amount: r.amount, status: r.status };
+  return { localId: r.id, room: r.room, checkInDate: r.checkInDate, checkOutDate: r.checkOutDate, pax: r.pax, amount: r.amount, status: r.status,
+    ...(r.transfers?.length ? { roomStays: roomIntervals(r).map(i => ({ room: i.room, checkInDate: offsetToYmd(i.from), checkOutDate: offsetToYmd(i.to) })) } : {}) };
 }
 
 /** Revenue source only: the existing Revenue counting/rate rules remain authoritative. */

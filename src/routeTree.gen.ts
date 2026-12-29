@@ -28,6 +28,7 @@ import { Route as TareasRouteImport } from './routes/tareas'
 import { Route as ApiPublicChannelsChannelRouteImport } from './routes/api/public/channels/$channel'
 import { Route as ApiPublicSuiteIntegrationIdAvailabilityRouteImport } from './routes/api/public/suite/$integrationId/availability'
 import { Route as ApiPublicSuiteIntegrationIdReservationsRouteImport } from './routes/api/public/suite/$integrationId/reservations'
+import { Route as ApiPublicSuiteIntegrationIdCatalogResourceRouteImport } from './routes/api/public/suite/$integrationId/catalog/$resource'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -127,6 +128,12 @@ const ApiPublicSuiteIntegrationIdReservationsRoute =
     path: '/api/public/suite/$integrationId/reservations',
     getParentRoute: () => rootRouteImport,
   } as any)
+const ApiPublicSuiteIntegrationIdCatalogResourceRoute =
+  ApiPublicSuiteIntegrationIdCatalogResourceRouteImport.update({
+    id: '/api/public/suite/$integrationId/catalog/$resource',
+    path: '/api/public/suite/$integrationId/catalog/$resource',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -148,6 +155,7 @@ export interface FileRoutesByFullPath {
   '/api/public/channels/$channel': typeof ApiPublicChannelsChannelRoute
   '/api/public/suite/$integrationId/availability': typeof ApiPublicSuiteIntegrationIdAvailabilityRoute
   '/api/public/suite/$integrationId/reservations': typeof ApiPublicSuiteIntegrationIdReservationsRoute
+  '/api/public/suite/$integrationId/catalog/$resource': typeof ApiPublicSuiteIntegrationIdCatalogResourceRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -169,6 +177,7 @@ export interface FileRoutesByTo {
   '/api/public/channels/$channel': typeof ApiPublicChannelsChannelRoute
   '/api/public/suite/$integrationId/availability': typeof ApiPublicSuiteIntegrationIdAvailabilityRoute
   '/api/public/suite/$integrationId/reservations': typeof ApiPublicSuiteIntegrationIdReservationsRoute
+  '/api/public/suite/$integrationId/catalog/$resource': typeof ApiPublicSuiteIntegrationIdCatalogResourceRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -191,6 +200,7 @@ export interface FileRoutesById {
   '/api/public/channels/$channel': typeof ApiPublicChannelsChannelRoute
   '/api/public/suite/$integrationId/availability': typeof ApiPublicSuiteIntegrationIdAvailabilityRoute
   '/api/public/suite/$integrationId/reservations': typeof ApiPublicSuiteIntegrationIdReservationsRoute
+  '/api/public/suite/$integrationId/catalog/$resource': typeof ApiPublicSuiteIntegrationIdCatalogResourceRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -214,6 +224,7 @@ export interface FileRouteTypes {
     | '/api/public/channels/$channel'
     | '/api/public/suite/$integrationId/availability'
     | '/api/public/suite/$integrationId/reservations'
+    | '/api/public/suite/$integrationId/catalog/$resource'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -235,6 +246,7 @@ export interface FileRouteTypes {
     | '/api/public/channels/$channel'
     | '/api/public/suite/$integrationId/availability'
     | '/api/public/suite/$integrationId/reservations'
+    | '/api/public/suite/$integrationId/catalog/$resource'
   id:
     | '__root__'
     | '/'
@@ -256,6 +268,7 @@ export interface FileRouteTypes {
     | '/api/public/channels/$channel'
     | '/api/public/suite/$integrationId/availability'
     | '/api/public/suite/$integrationId/reservations'
+    | '/api/public/suite/$integrationId/catalog/$resource'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -278,6 +291,7 @@ export interface RootRouteChildren {
   ApiPublicChannelsChannelRoute: typeof ApiPublicChannelsChannelRoute
   ApiPublicSuiteIntegrationIdAvailabilityRoute: typeof ApiPublicSuiteIntegrationIdAvailabilityRoute
   ApiPublicSuiteIntegrationIdReservationsRoute: typeof ApiPublicSuiteIntegrationIdReservationsRoute
+  ApiPublicSuiteIntegrationIdCatalogResourceRoute: typeof ApiPublicSuiteIntegrationIdCatalogResourceRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -415,6 +429,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPublicSuiteIntegrationIdReservationsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/public/suite/$integrationId/catalog/$resource': {
+      id: '/api/public/suite/$integrationId/catalog/$resource'
+      path: '/api/public/suite/$integrationId/catalog/$resource'
+      fullPath: '/api/public/suite/$integrationId/catalog/$resource'
+      preLoaderRoute: typeof ApiPublicSuiteIntegrationIdCatalogResourceRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -440,6 +461,8 @@ const rootRouteChildren: RootRouteChildren = {
     ApiPublicSuiteIntegrationIdAvailabilityRoute,
   ApiPublicSuiteIntegrationIdReservationsRoute:
     ApiPublicSuiteIntegrationIdReservationsRoute,
+  ApiPublicSuiteIntegrationIdCatalogResourceRoute:
+    ApiPublicSuiteIntegrationIdCatalogResourceRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

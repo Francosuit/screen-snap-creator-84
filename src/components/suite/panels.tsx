@@ -93,7 +93,7 @@ function BookingActions({ resId }: { resId: string }) {
   const open = (m: "edit" | "cancel" | "noshow") => { setError(''); setF({ room: r.room, inDay: r.inDay, nights: r.outDay - r.inDay, pax: r.pax, notes: r.notes }); setReason(""); setMode(m); };
   const save = async () => {
     if (saving) return; setSaving(true); setError('');
-    try { if (await actions.editReservation(r.id, { room: f.room, inDay: f.inDay, outDay: f.inDay + f.nights, pax: f.pax, notes: f.notes })) setMode(null); else setError('No se guardó la reserva. Puedes reintentar sin perder los campos.'); }
+    try { if (await actions.editReservation(r.id, { room: f.room, inDay: f.inDay, outDay: f.inDay + f.nights, pax: f.pax, notes: f.notes, transferReason: reason })) setMode(null); else setError('No se guardó la reserva. Puedes reintentar sin perder los campos.'); }
     catch { setError('No se guardó la reserva. Comprueba la conexión y reintenta.'); }
     finally { setSaving(false); }
   };
@@ -117,6 +117,7 @@ function BookingActions({ resId }: { resId: string }) {
           </div>
           <p className="text-xs text-muted-foreground">Salida {fmtDay(f.inDay + f.nights, today)} · {free.length} habitación(es) libres en esas fechas</p>
           <Input placeholder="Observaciones" value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} />
+          {inhouse && f.room !== r.room && <label className="grid gap-1 text-xs text-muted-foreground">Motivo del traslado<Input value={reason} onChange={e => setReason(e.target.value)} maxLength={500} /><span>Traslado desde hoy. Conserva el importe; cambia las fechas por separado. El destino debe estar limpio.</span></label>}
           {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
           <Button disabled={saving} onClick={save}>{saving ? 'Guardando…' : 'Guardar cambios'}</Button>
         </DialogContent>
@@ -145,7 +146,7 @@ function BookingActions({ resId }: { resId: string }) {
 }
 
 export function ReservationSheet({ resId, onClose }: { resId: string | null; onClose: () => void }) {
-  const { s, guest, hotel, today } = useSuite();
+  const { s, guest, hotel, today, timeZone } = useSuite();
   const dateLabel = (offset: number) => fmtDay(offset, today);
   const r = resId ? s.reservations.find((x) => x.id === resId) : undefined;
   const g = r ? guest(r.guestId) : undefined;
@@ -182,6 +183,7 @@ export function ReservationSheet({ resId, onClose }: { resId: string | null; onC
             <Section title="Notas"><p className="py-2 text-sm">{r.notes || g.notes || "—"}</p></Section>
             <div className="px-6 pb-2"><Link to="/hotel" search={{ room: r.room }} onClick={onClose} className="inline-flex w-full items-center justify-center rounded-md border px-3 py-2 text-sm font-medium hover:bg-accent">Localizar habitación {r.room} en Mi mundo</Link></div>
             <Section title="Historial de la reserva">
+              {(r.transfers ?? []).map(move => <p key={move.id} className="py-2 text-xs">Traslado {move.fromRoom} → {move.toRoom} · {dateLabel(move.day)} · {new Date(move.at).toLocaleTimeString("es-ES", { timeZone })} · {move.reason} · {move.actor}</p>)}
               {[...(r.history ?? [])].reverse().map((ev, i) => <p key={i} className="py-1 text-xs"><span className="tnum text-muted-foreground">{dateLabel(ev.day)} {ev.at}</span> · {ev.text} <span className="text-muted-foreground">· {ev.actor}</span></p>)}
               {!r.history?.length && <p className="py-2 text-xs text-muted-foreground">Sin eventos guardados en esta reserva.</p>}
             </Section>

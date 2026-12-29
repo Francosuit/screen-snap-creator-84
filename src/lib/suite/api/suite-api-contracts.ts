@@ -73,6 +73,16 @@ export const suiteApiReadPage = z.object({
 }).strict();
 export type SuiteApiReadPage = z.infer<typeof suiteApiReadPage>;
 
+/** Extend the existing API, not the PMS: only stored base rates are currently available. */
+export const suiteCatalogResource = z.enum(["hotel", "rooms", "rates", "inventory"]);
+export const suiteCatalogQuery = z.object({
+  cursor: z.string().min(1).max(40).optional(),
+  limit: z.coerce.number().int().min(1).max(100).default(100),
+  type: z.string().min(1).max(100).optional(),
+  room: z.string().min(1).max(40).optional(),
+  date: suiteApiDateQuery.optional(),
+}).strict();
+
 export interface SuiteApiIntegrationDto {
   id: string;
   hotelId: string;

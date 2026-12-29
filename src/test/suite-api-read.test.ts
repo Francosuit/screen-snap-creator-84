@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { handleSuiteApiRead } from '../lib/suite/api/suite-api.server';
-import { newSuiteCredentials, signSuiteBody } from '../lib/suite/api/suite-api-crypto.server';
+import { handleSuiteApiRead, handleSuiteCatalogRead } from '../lib/suite/api/suite-api.server';
+import { newSuiteCredentials, signSuiteBody, canonicalSuiteRequest } from '../lib/suite/api/suite-api-crypto.server';
 import { ymdToOffset } from '../lib/suite/clock';
 
 const HOTEL = '11111111-1111-4111-8111-111111111111';
@@ -61,10 +61,77 @@ async function fixture(rows: Row[], options: { cap?: number; archived?: boolean;
     'X-Suite-Signature-256': await signSuiteBody('', credentials.signingSecret, timestamp) });
   const read = (kind: 'reservations' | 'availability', page: unknown = {}) =>
     handleSuiteApiRead(admin, INTEGRATION, kind, headers, ROOT, kind === 'availability' ? '2027-01-01' : undefined, NOW, page);
-  return { read, tables, requests, headers };
+  const catalogRequest = async (resource: string, query: Record<string, string> = {}) => {
+    const url = `https://suite.example.invalid/api/public/suite/${INTEGRATION}/catalog/${resource}?${new URLSearchParams(query)}`;
+    const h = new Headers(headers); h.set('X-Suite-API-Version', '2');
+    h.set('X-Suite-Signature-256', await signSuiteBody(canonicalSuiteRequest('GET', url), credentials.signingSecret, timestamp));
+    return new Request(url, { headers: h });
+  };
+  const catalog = async (resource: string, query: Record<string, string> = {}) => handleSuiteCatalogRead(admin, INTEGRATION, resource, await catalogRequest(resource, query), ROOT, NOW);
+  const catalogRaw = (resource: string, request: Request) => handleSuiteCatalogRead(admin, INTEGRATION, resource, request, ROOT, NOW);
+  return { read, tables, requests, headers, catalog, catalogRequest, catalogRaw };
 }
 
+describe('Suite API v2 catalog extends the same hotel-scoped credentials', () => {
+  it('returns hotel details without organization identity or unrelated fields', async () => {
+    const f = await fixture([]); Object.assign(f.tables['hotels']![0]!, { name: 'Stored hotel', address: 'Stored address', privateKey: 'NEVER_EXPORT' });
+    const response = await f.catalog('hotel'); expect(response.status).toBe(200);
+    expect(response.headers.get('Cache-Control')).toBe('no-store'); const result = await response.json();
+    expect(result.apiVersion).toBe('2'); expect(result.hotel.name).toBe('Stored hotel');
+    expect(JSON.stringify(result)).not.toContain(ORG); expect(JSON.stringify(result)).not.toContain('NEVER_EXPORT');
+  });
+  it('paginates all rooms with a lower Data API cap and never exports internal room notes', async () => {
+    const f = await fixture([], { cap: 17 });
+    f.tables['hotel_rooms'] = Array.from({ length: 121 }, (_, i) => ({ hotel_id: HOTEL, number: String(i + 1).padStart(4, '0'), type: 'Doble', rate: 100.5, archived: false, notes: 'PRIVATE' }));
+    f.tables['hotel_rooms'].push({ hotel_id: 'other', number: 'OTHER', archived: false });
+    const first = await (await f.catalog('rooms')).json(); expect(first.rooms).toHaveLength(100); expect(first.pagination.hasMore).toBe(true);
+    const next = await (await f.catalog('rooms', { cursor: first.pagination.nextCursor })).json(); expect(next.rooms).toHaveLength(21);
+    expect(new Set([...first.rooms, ...next.rooms].map(r => r.number)).size).toBe(121);
+    expect(JSON.stringify(first)).not.toContain('PRIVATE'); expect(JSON.stringify(next)).not.toContain('OTHER');
+  });
+  it('reports stored fractional base rates and unknown restrictions, not invented date pricing', async () => {
+    const f = await fixture([]); f.tables['hotel_rooms']![0]!['rate'] = 100.50;
+    const result = await (await f.catalog('rates', { type: 'Doble', room: '101' })).json();
+    expect(result.rates).toEqual([{ room: '101', category: 'Doble', amount: 100.50, currency: 'EUR', basis: 'stored_room_base', date: null }]);
+    expect(result.restrictions).toBeNull(); expect(result.restrictionsStatus).toBe('not_configured');
+  });
+  it('inventory reuses full PMS occupancy, including room-transfer history', async () => {
+    const f = await fixture([reservation(1, { room: '102', transfers: [{ id: 'M', fromRoom: '101', toRoom: '102', day: ymdToOffset('2027-01-02'), at: '2027-01-02T09:00:00Z', reason: 'Private', userId: 'Private', actor: 'Private' }] })]);
+    const result = await (await f.catalog('inventory', { date: '2027-01-01' })).json();
+    expect(result.inventory).toEqual([{ date: '2027-01-01', room: '101', rate: 100, available: false }]);
+  });
+  it('cannot replay a valid signature on another query or path', async () => {
+    const f = await fixture([]); const request = await f.catalogRequest('rooms', { limit: '10' });
+    expect((await f.catalogRaw('rooms', new Request(request.url.replace('limit=10', 'limit=20'), { headers: request.headers }))).status).toBe(401);
+    expect((await f.catalogRaw('rates', new Request(request.url.replace('/rooms', '/rates'), { headers: request.headers }))).status).toBe(401);
+    expect(f.requests).not.toContain('hotel_rooms');
+  });
+  it('requires version, permissions and an active hotel before data access', async () => {
+    const f = await fixture([], { permissions: ['reservations:read'] });
+    const request = await f.catalogRequest('rooms'); request.headers.delete('X-Suite-API-Version');
+    expect((await f.catalogRaw('rooms', request)).status).toBe(400);
+    expect((await f.catalog('rooms')).status).toBe(403); expect(f.requests).not.toContain('hotel_rooms');
+    const archived = await fixture([], { archived: true }); expect((await archived.catalog('rooms')).status).toBe(403);
+    expect(archived.requests).not.toContain('hotel_rooms');
+  });
+  it('rejects invalid filters, unknown resources and missing inventory dates', async () => {
+    const f = await fixture([]);
+    expect((await f.catalog('rooms', { limit: '101' })).status).toBe(400);
+    expect((await f.catalog('rooms', { unexpected: 'value' })).status).toBe(400);
+    expect((await f.catalog('inventory')).status).toBe(400); expect((await f.catalog('unknown')).status).toBe(404);
+    expect(f.requests).not.toContain('hotel_rooms');
+  });
+});
+
 describe('Suite API paged reads and complete availability', () => {
+  it('exports original and current room intervals without private transfer details', async () => {
+    const f = await fixture([reservation(1, { room: '102', transfers: [{ id: 'move-1', fromRoom: '101', toRoom: '102', day: ymdToOffset('2027-01-02'), at: '2027-01-02T09:00:00Z', userId: 'private-operator', actor: 'PRIVATE OPERATOR', reason: 'PRIVATE REASON' }] })]);
+    const result = await (await f.read('reservations')).json();
+    expect(result.reservations[0].roomStays).toEqual([{ room: '101', checkInDate: '2027-01-01', checkOutDate: '2027-01-02' }, { room: '102', checkInDate: '2027-01-02', checkOutDate: '2027-01-03' }]);
+    expect(JSON.stringify(result)).not.toContain('PRIVATE REASON'); expect(JSON.stringify(result)).not.toContain('private-operator');
+    expect((await (await f.read('availability')).json()).availability[0].available).toBe(false);
+  });
+
   it('exposes every row beyond 500, without duplicates, despite a lower response cap', async () => {
     const f = await fixture(Array.from({ length: 601 }, (_, i) => reservation(i + 1)));
     const first = await f.read('reservations');

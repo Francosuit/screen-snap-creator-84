@@ -9,24 +9,25 @@ const cents = z.number().int().nonnegative().max(100000000).nullable();
 const nights = z.number().int().positive().max(366).nullable();
 const conditions = {
   priceCents: cents, minNights: nights, maxNights: nights, closed: z.boolean(),
+  closedArrival: z.boolean().default(false), closedDeparture: z.boolean().default(false),
 };
 export const tariffRuleSchema = z.object({
   id: z.string().min(1).max(80), from: date, to: date,
-  scope: z.enum(['hotel', 'type', 'room']), target: z.string().max(100), ...conditions,
+  scope: z.enum(['hotel', 'type', 'room']), target: z.string().max(100), priority: z.number().int().min(0).max(1000).default(0), ...conditions,
 }).strict().refine(r => r.to > r.from, 'La temporada debe terminar después de comenzar')
   .refine(r => r.scope === 'hotel' ? r.target === '' : !!r.target.trim(), 'Selecciona el tipo o la habitación')
   .refine(r => r.minNights === null || r.maxNights === null || r.minNights <= r.maxNights, 'Mínimo superior al máximo');
 export const tariffPlanSchema = z.object({
   id: z.string().min(1).max(80), name: z.string().trim().min(1).max(100), active: z.boolean(),
-  currency: z.literal('EUR'), ...conditions, cancellationTerms: z.string().trim().max(4000).nullable(),
+  currency: z.literal('EUR'), validFrom: date.nullable().default(null), validTo: date.nullable().default(null), ...conditions, cancellationTerms: z.string().trim().max(4000).nullable(),
   rules: z.array(tariffRuleSchema).max(50),
-}).strict().refine(p => p.minNights === null || p.maxNights === null || p.minNights <= p.maxNights, 'Mínimo superior al máximo')
+}).strict().refine(p => p.validFrom === null || p.validTo === null || p.validFrom < p.validTo, 'Vigencia inválida').refine(p => p.minNights === null || p.maxNights === null || p.minNights <= p.maxNights, 'Mínimo superior al máximo')
   .refine(p => new Set(p.rules.map(r => r.id)).size === p.rules.length, 'Identificador de temporada repetido')
-  .refine(p => !p.rules.some((a, i) => p.rules.slice(i + 1).some(b => a.scope === b.scope && a.target === b.target && a.from < b.to && b.from < a.to)), 'Temporadas solapadas para el mismo destino');
+  .refine(p => !p.rules.some((a, i) => p.rules.slice(i + 1).some(b => a.scope === b.scope && a.target === b.target && a.priority === b.priority && a.from < b.to && b.from < a.to)), 'Temporadas solapadas para el mismo destino');
 export type TariffPlan = z.infer<typeof tariffPlanSchema>;
 export type TariffRule = z.infer<typeof tariffRuleSchema>;
 export interface StoredTariffPlan { plan: TariffPlan; version: number }
-export type TariffFailure = 'invalid_dates' | 'invalid_pax' | 'plan_invalid' | 'plan_inactive' | 'capacity_unknown' | 'capacity_exceeded' | 'unavailable' | 'invalid_calendar' | 'sales_closed' | 'min_nights' | 'max_nights' | 'price_unknown';
+export type TariffFailure = 'invalid_dates' | 'invalid_pax' | 'plan_invalid' | 'plan_inactive' | 'capacity_unknown' | 'capacity_exceeded' | 'unavailable' | 'invalid_calendar' | 'sales_closed' | 'min_nights' | 'max_nights' | 'price_unknown' | 'arrival_closed' | 'departure_closed' | 'outside_validity';
 export interface TariffNight { date: string; amountCents: number; source: string; minNights: number | null; maxNights: number | null; closed: boolean }
 export type TariffQuote = { ok: true; planId: string; currency: 'EUR'; nights: TariffNight[]; totalCents: number; cancellationTerms: string | null } | { ok: false; reason: TariffFailure };
 const rank = { hotel: 0, type: 1, room: 2 };
@@ -37,7 +38,7 @@ const rank = { hotel: 0, type: 1, room: 2 };
  */
 export function tariffNight(plan: TariffPlan, room: Room, day: string): TariffNight | null {
   const matching = plan.rules.filter(r => r.from <= day && day < r.to && (r.scope === 'hotel' || r.target === (r.scope === 'room' ? room.number : room.type)));
-  const priced = matching.filter(r => r.priceCents !== null).sort((a, b) => rank[b.scope] - rank[a.scope]);
+  const priced = matching.filter(r => r.priceCents !== null).sort((a, b) => rank[b.scope] - rank[a.scope] || b.priority - a.priority || a.id.localeCompare(b.id));
   const base = Number.isFinite(room.rate) && room.rate >= 0 ? Math.round(room.rate * 100) : null;
   const amountCents = priced[0]?.priceCents ?? plan.priceCents ?? base;
   if (amountCents === null || !Number.isSafeInteger(amountCents)) return null;
@@ -58,6 +59,10 @@ export function quoteTariff(input: { plan: TariffPlan; room: Room; reservations:
   const parsed = tariffPlanSchema.safeParse(input.plan);
   if (!parsed.success) return { ok: false, reason: 'plan_invalid' };
   const plan = parsed.data;
+  if ((plan.validFrom && from < plan.validFrom) || (plan.validTo && to > plan.validTo)) return { ok: false, reason: 'outside_validity' };
+  const applies = (r: TariffRule, day: string) => r.from <= day && day < r.to && (r.scope === 'hotel' || r.target === (r.scope === 'room' ? room.number : room.type));
+  if (plan.closedArrival || plan.rules.some(r => applies(r, from) && r.closedArrival)) return { ok: false, reason: 'arrival_closed' };
+  if (plan.closedDeparture || plan.rules.some(r => applies(r, to) && r.closedDeparture)) return { ok: false, reason: 'departure_closed' };
   if (!plan.active) return { ok: false, reason: 'plan_inactive' };
   if (!room.capacity || !Number.isInteger(room.capacity)) return { ok: false, reason: 'capacity_unknown' };
   if (pax > room.capacity) return { ok: false, reason: 'capacity_exceeded' };
@@ -78,6 +83,7 @@ export function quoteTariff(input: { plan: TariffPlan; room: Room; reservations:
 }
 
 export const TARIFF_ERRORS: Record<TariffFailure, string> = {
+  arrival_closed: 'Entrada cerrada en esa fecha.', departure_closed: 'Salida cerrada en esa fecha.', outside_validity: 'Estancia fuera de la vigencia del plan.',
   invalid_dates: 'Elige una estancia de 1 a 366 noches.', invalid_pax: 'Revisa el número de huéspedes.',
   plan_invalid: 'Revisa las reglas del plan.', plan_inactive: 'Plan inactivo.', capacity_unknown: 'Configura la capacidad de esta habitación.',
   capacity_exceeded: 'Se supera la capacidad de la habitación.', unavailable: 'Habitación ocupada o fuera de servicio.',

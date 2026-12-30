@@ -81,6 +81,9 @@ export const suiteCatalogQuery = z.object({
   type: z.string().min(1).max(100).optional(),
   room: z.string().min(1).max(40).optional(),
   date: suiteApiDateQuery.optional(),
+  plan: z.string().min(1).max(80).optional(),
+  from: suiteApiDateQuery.optional(), to: suiteApiDateQuery.optional(),
+  pax: z.coerce.number().int().min(1).max(1000).default(1),
 }).strict();
 
 export interface SuiteApiIntegrationDto {

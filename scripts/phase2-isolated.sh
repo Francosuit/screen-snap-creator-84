@@ -23,7 +23,7 @@ for dir in main catalog; do
   "${RUN[@]}" "$PGBIN/pg_ctl" -D "$WORK/$dir" -l "$WORK/$dir-server.log" -o "-p $p -h 127.0.0.1 -k $WORK" start
  done
 "$PGBIN/createdb" -h 127.0.0.1 -p "$CATPORT" -U "$PGUSER_LOCAL" suite_catalog_test
-for db in invite_security_test suite_launch_test suite_limits_test suite_provider_test suite_owner_test suite_phase2_test suite_p04_test suite_p06_test; do
+for db in invite_security_test suite_launch_test suite_limits_test suite_provider_test suite_owner_test suite_phase2_test suite_p04_test suite_p06_test suite_p07_test; do
   "$PGBIN/createdb" -h 127.0.0.1 -p "$PORT" -U "$PGUSER_LOCAL" "$db"
 done
 # Owner tests need the actual schema; initialize it from the same isolated platform fixture.
@@ -44,6 +44,7 @@ export PROVIDER_TEST_DATABASE_URL="postgres://$PGUSER_LOCAL@127.0.0.1:$PORT/suit
 export PHASE2_TEST_DATABASE_URL="postgres://$PGUSER_LOCAL@127.0.0.1:$PORT/suite_phase2_test?sslmode=disable"
 export P04_TEST_DATABASE_URL="postgres://$PGUSER_LOCAL@127.0.0.1:$PORT/suite_p04_test?sslmode=disable"
 export P06_TEST_DATABASE_URL="postgres://$PGUSER_LOCAL@127.0.0.1:$PORT/suite_p06_test?sslmode=disable"
+export P07_TEST_DATABASE_URL="postgres://$PGUSER_LOCAL@127.0.0.1:$PORT/suite_p07_test?sslmode=disable"
 set +e
 bun run test --maxWorkers=2 "$@" > "$WORK/tests.log" 2>&1
 STATUS=$?

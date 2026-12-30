@@ -5,6 +5,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { dayDate, eur, useSuite } from "@/lib/suite/store";
+import { TariffBoard } from "@/components/suite/TariffBoard";
 import { RevenueBoard } from "@/components/suite/RevenueBoard";
 import { Card, Kpi, PageHeader, Pill, SectionTitle } from "@/components/suite/ui";
 
@@ -62,6 +63,7 @@ function Control() {
       </>}
 
       <RevenueBoard />
+      <TariffBoard />
 
       {isDemo && <>
       <Card className="mt-6">

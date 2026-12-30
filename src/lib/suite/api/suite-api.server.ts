@@ -1,3 +1,4 @@
+import { quoteTariff, tariffPlanSchema } from '../tariffs';
 import { z } from "zod";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Json } from "@/integrations/supabase/types";
@@ -513,7 +514,8 @@ export async function handleSuiteCatalogRead(
   if ([...url.searchParams.keys()].some(k => url.searchParams.getAll(k).length !== 1)) return responseFor({ error: "invalid_query" }, 400);
   const parsed = suiteCatalogQuery.safeParse(Object.fromEntries(url.searchParams));
   if (!parsed.success) return responseFor({ error: "invalid_query" }, 400);
-  const { limit, cursor, date, type, room } = parsed.data;
+  const { limit, cursor, date, type, room, plan, from, to, pax } = parsed.data;
+  if ((plan || from || to) && (resource !== "rates" || !plan || !from || !to || !room)) return responseFor({ error: "invalid_quote_query" }, 400);
   if (resource === "inventory" && !date) return responseFor({ error: "invalid_date" }, 400);
   const store = supabaseInboundStore(admin);
   const hotel = await store.hotel(auth.row.hotel_id);
@@ -547,6 +549,17 @@ export async function handleSuiteCatalogRead(
     if (resource === "rooms") {
       output = { ...envelope, rooms: page.map(r => ({ number: r['number'], floor: r['floor'], category: r['type'], capacity: r['capacity'],
         beds: r['beds'], bath: r['bath'], terrace: r['terrace'], view: r['view'], sqm: r['sqm'], extras: r['extras'] })), pagination };
+    } else if (resource === "rates" && plan && from && to) {
+      const { data: stored, error } = await admin.from("hotel_tariff_plans").select("data,version").eq("hotel_id",hotel.id).eq("id",plan).maybeSingle();
+      if (error) return responseFor({error:"temporary_failure"},503);
+      if (!stored || !page.length) return responseFor({error:"tariff_or_room_not_found"},404);
+      const parsedPlan = tariffPlanSchema.safeParse(stored.data);
+      if (!parsedPlan.success) return responseFor({error:"invalid_tariff_plan"},422);
+      const snapshot = await store.load(hotel.id,"__read__","__guest__");
+      const target = snapshot.rooms.find(r => r.number === room);
+      if (!target) return responseFor({error:"room_not_found"},404);
+      output = {...envelope, planVersion:Number(stored.version), advisory:true,
+        quote:quoteTariff({plan:parsedPlan.data,room:target as never,reservations:snapshot.reservations,from,to,pax})};
     } else if (resource === "rates") {
       output = { ...envelope, rates: page.map(r => ({ room: r['number'], category: r['type'], amount: Number(r['rate']), currency: "EUR", basis: "stored_room_base", date: date ?? null })),
         restrictions: null, restrictionsStatus: "not_configured", pagination };

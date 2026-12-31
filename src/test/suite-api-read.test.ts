@@ -3,6 +3,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { handleSuiteApiRead, handleSuiteCatalogRead } from '../lib/suite/api/suite-api.server';
 import { newSuiteCredentials, signSuiteBody, canonicalSuiteRequest } from '../lib/suite/api/suite-api-crypto.server';
 import { ymdToOffset } from '../lib/suite/clock';
+import { tariffPlanSchema } from '../lib/suite/tariffs';
 
 const HOTEL = '11111111-1111-4111-8111-111111111111';
 const ORG = '22222222-2222-4222-8222-222222222222';
@@ -73,6 +74,32 @@ async function fixture(rows: Row[], options: { cap?: number; archived?: boolean;
 }
 
 describe('Suite API v2 catalog extends the same hotel-scoped credentials', () => {
+  it('P07 quotes a configured plan using the existing signed catalog and PMS availability', async () => {
+    const f = await fixture([]);
+    const plan = tariffPlanSchema.parse({id:'standard',name:'Standard',active:true,currency:'EUR',priceCents:12550,minNights:null,maxNights:null,closed:false,cancellationTerms:null,rules:[{id:'winter',scope:'hotel',target:'',from:'2027-01-01',to:'2027-01-03',priority:3,priceCents:15000,minNights:null,maxNights:null,closed:false}]});
+    f.tables['hotel_tariff_plans'] = [{hotel_id:HOTEL,id:plan.id,data:plan,version:2}];
+    const query = {plan:'standard',room:'101',from:'2027-01-01',to:'2027-01-04',pax:'2'};
+    const response = await f.catalog('rates',query);
+    expect(response.status).toBe(200);
+    const result = await response.json();
+    expect(result.planVersion).toBe(2); expect(result.advisory).toBe(true);
+    expect(result.quote.ok).toBe(true); expect(result.quote.totalCents).toBe(42550);
+    f.tables['hotel_room_operations'] = [{hotel_id:HOTEL,id:'101',data:{oos:true}}];
+    expect((await (await f.catalog('rates',query)).json()).quote).toEqual({ok:false,reason:'unavailable'});
+    const signed = await f.catalogRequest('rates',query);
+    const replay = new Request(signed.url.replace('pax=2','pax=1'),{headers:signed.headers});
+    expect((await f.catalogRaw('rates',replay)).status).toBe(401);
+  });
+  it('P07 honors plan validity and closures without modifying reservations through the API', async () => {
+    const f = await fixture([reservation(1,{status:'cancelled',amount:123.45})]);
+    const plan = tariffPlanSchema.parse({id:'standard',name:'Standard',active:true,currency:'EUR',priceCents:10000,minNights:null,maxNights:null,closed:true,validFrom:'2027-01-01',validTo:'2027-02-01',cancellationTerms:null,rules:[]});
+    f.tables['hotel_tariff_plans'] = [{hotel_id:HOTEL,id:plan.id,data:plan,version:3}];
+    const before = structuredClone(f.tables['hotel_reservations']);
+    const query = {plan:'standard',room:'101',from:'2027-01-01',to:'2027-01-04'};
+    expect((await (await f.catalog('rates',query)).json()).quote).toEqual({ok:false,reason:'sales_closed'});
+    expect((await (await f.catalog('rates',{...query,to:'2027-02-02'})).json()).quote).toEqual({ok:false,reason:'outside_validity'});
+    expect(f.tables['hotel_reservations']).toEqual(before);
+  });
   it('returns hotel details without organization identity or unrelated fields', async () => {
     const f = await fixture([]); Object.assign(f.tables['hotels']![0]!, { name: 'Stored hotel', address: 'Stored address', privateKey: 'NEVER_EXPORT' });
     const response = await f.catalog('hotel'); expect(response.status).toBe(200);

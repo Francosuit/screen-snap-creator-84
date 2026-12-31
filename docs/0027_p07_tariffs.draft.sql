@@ -35,7 +35,7 @@ BEGIN
    IF r->d<>'null'::jsonb THEN
     IF jsonb_typeof(r->d)<>'number' THEN RAISE EXCEPTION 'Invalid condition' USING ERRCODE='23514'; END IF;
     v:=(r->>d)::numeric;
-    IF v<>trunc(v) OR v<CASE WHEN d='priceCents' THEN 0 ELSE 1 END OR v>CASE WHEN d='priceCents' THEN 100000000 ELSE 366 END THEN RAISE EXCEPTION 'Invalid range' USING ERRCODE='23514'; END IF;
+    IF v<>trunc(v) OR v<(CASE WHEN d='priceCents' THEN 0 ELSE 1 END) OR v>(CASE WHEN d='priceCents' THEN 100000000 ELSE 366 END) THEN RAISE EXCEPTION 'Invalid range' USING ERRCODE='23514'; END IF;
    END IF;
   END LOOP;
   IF (r->>'minNights')::int>(r->>'maxNights')::int THEN RAISE EXCEPTION 'Invalid stay limits' USING ERRCODE='23514'; END IF;

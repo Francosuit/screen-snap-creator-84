@@ -1,9 +1,9 @@
 # Roadmap
 
 ## P0.7 — base `d648a4b`, entrega incremental solo aislada
-- [ ] Bloque actual: planes tarifarios, temporadas por tipo/habitación, restricciones y cotización única PMS/API, sin modificar reservas existentes.
-- [ ] Validar persistencia, permisos, conflictos, restricciones, disponibilidad y navegador con PostgreSQL desechable; conservar las 435 pruebas.
-- [ ] Entregar SQL y reversión preparados, arquitectura, evidencia y commit identificable.
+- [x] P0.7-A: planes tarifarios, temporadas por tipo/habitación, restricciones y cotización única PMS/API, sin modificar reservas existentes; cierre técnico en aislado.
+- [x] 11/11 pendientes aprobadas en PostgreSQL 18.7 desechable; 43 anteriores conservadas sin repetir (54/54 acumuladas). Dos regresiones API nuevas aprobadas; Control con rechazo/reintento/recarga, cotización y cierres verificado.
+- [x] SQL 0027 y reversión preparados y probados; informe de cierre, evidencia y script de navegador conservados. Tipos y compilación final correctos; commit descriptivo.
 - [ ] Siguiente bloque: motor público y confirmación atómica con tarifa vigente; no publicarlo ni conectar pagos.
 - [ ] Bloques posteriores: administración global y contratación reutilizando catálogo/suscripciones; precios y condiciones comerciales pendientes del propietario.
 - [ ] Producción/piloto: bloqueados por respaldo restaurado y autorización; no ejecutar migraciones reales, OTAs ni cobros.

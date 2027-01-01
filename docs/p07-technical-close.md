@@ -71,3 +71,25 @@ Fuera de esta misión y no iniciados: motor público con confirmación atómica,
 ## Versión
 
 El commit descriptivo de esta entrega contiene este informe, la corrección SQL, las regresiones y el script reproducible. Su identificador se comunica en la entrega final y en la copia del informe para el propietario.
+
+## Revisión definitiva de entrega — 01/01/2027
+
+El árbol estaba limpio al retomar: los cambios ya estaban guardados en `e8fa611`, `93af325` y `404353f249965484ae32cf3ab9d986c389c66b1b`, sobre la base P0.6 `d648a4b`. La rama comprobada es `main`. El commit de esta revisión añade únicamente documentación de cierre; no vuelve a implementar ni ejecutar P0.7-A.
+
+Se revisó el diff completo `d648a4b..404353f`: 16 archivos, 575 líneas añadidas y 2 eliminadas. El informe corresponde al SQL corregido, las 11 pruebas de integración, las 2 regresiones API y los controles utilizados por el script. `git diff --check` no detectó problemas. No se encontraron archivos temporales, respaldos, nuevos secretos privados ni cambios ajenos en ese conjunto. Los valores de prueba y credenciales sintéticas no son credenciales reales. No hay cambios de configuración productiva, dependencias ni migraciones en la carpeta de despliegue.
+
+Archivos incluidos en el conjunto funcional ya guardado:
+
+- Documentación: `docs/p07-technical-close.md`, `roadmap.md` y `src/lib/suite/AGENTS.md`.
+- SQL preparado, no desplegado: `docs/0027_p07_tariffs.draft.sql` y `docs/0027_p07_tariffs.rollback.sql`.
+- Motor y persistencia: `src/lib/suite/tariffs.ts` y `src/lib/suite/tariff-cloud.ts`.
+- Interfaz: `src/components/suite/TariffBoard.tsx` y `src/routes/control.tsx`.
+- API existente: `src/lib/suite/api/suite-api-contracts.ts` y `src/lib/suite/api/suite-api.server.ts`.
+- Pruebas: `src/test/tariffs.test.ts`, `src/test/tariffs.integration.test.ts` y `src/test/suite-api-read.test.ts`.
+- Recorridos aislados: `scripts/phase2-isolated.sh` y `scripts/p07-browser.py`.
+
+Reproducción opcional, no ejecutada en esta revisión: desde la raíz del proyecto, con PostgreSQL 18.7 instalado, definir `PGBIN` como la ruta de su carpeta `bin`, crear `/tmp/browser` y ejecutar `PGBIN="$PGBIN" python3 scripts/p07-browser.py`. El script reutiliza `scripts/phase2-browser.py`, genera identidades sintéticas, aplica SQL solo a PostgreSQL en `127.0.0.1:54420`, intercepta las solicitudes de datos y detiene el clúster al terminar. El servidor local debe estar disponible en `http://localhost:8080`; los puertos de prueba deben estar libres. Los comandos SQL y API anteriores permanecen en la sección de pruebas.
+
+Los resultados se conservan como evidencia documentada anterior: 54/54 acumuladas, 2 regresiones API adicionales, navegador aislado, TypeScript y compilación. No se repitieron pruebas. Los archivos temporales de registros y capturas citados arriba ya no están disponibles en este entorno; tampoco está disponible el registro automático de compilación anterior. No se presentan como evidencia recién inspeccionada ni como una nueva ejecución. Se verificó la sintaxis del recorrido Python y del ejecutor shell sin ejecutarlos.
+
+En esta revisión no se hicieron solicitudes a Lovable Cloud, escrituras de datos reales, cambios de configuración, publicaciones, migraciones reales, cobros ni conexiones OTA. El historial anterior y los destinos de los ejecutores concuerdan con la validación aislada documentada. No se dispone de una instantánea productiva antes/después para certificar cambios externos a esta revisión. El respaldo restaurado y la autorización expresa siguen siendo condiciones obligatorias para cualquier uso productivo.

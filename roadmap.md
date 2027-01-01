@@ -1,5 +1,14 @@
 # Roadmap
 
+## Misión maestra comercial — 01/01/2027
+- [x] Fase 1: mapa de conectividad existente y BOKKING identificado como API propia; solo lectura de metadatos, sin pruebas productivas.
+- [x] Fase 2, incremento 1: registro existente validado, capacidades sin implementación rechazadas; 5/5 pruebas nuevas y tipos correctos. Sin otro motor ni canales activos.
+- [ ] Fase 2 restante: credenciales por hotel, renovación, correspondencias tarifarias, envío, reconciliación y ejecución durable; reutilizar lo existente.
+- [x] Fase 3, revisión documental inicial: fuentes oficiales Booking/Expedia/Airbnb y bloqueos recogidos en `docs/integration-launch-map-2027-01-01.md`; no hay intercambio OTA probado.
+- [ ] Fases 3–4 restantes: acceso autorizado (pregunta pendiente), adaptadores reales y hub completo en aislado. Sin conexiones reales ni migraciones productivas.
+- [ ] Fases 5–7: motor público sin pagos, administración global/contratación y aceptación PMS incremental; no reconstruir lo existente.
+- [ ] Fase 8: staging, respaldo restaurado y autorización expresa antes de producción. Precios/condiciones y accesos externos pendientes.
+
 ## P0.7 — base `d648a4b`, entrega incremental solo aislada
 - [x] P0.7-A: planes tarifarios, temporadas por tipo/habitación, restricciones y cotización única PMS/API, sin modificar reservas existentes; cierre técnico en aislado.
 - [x] 11/11 pendientes aprobadas en PostgreSQL 18.7 desechable; 43 anteriores conservadas sin repetir (54/54 acumuladas). Dos regresiones API nuevas aprobadas; Control con rechazo/reintento/recarga, cotización y cierres verificado.

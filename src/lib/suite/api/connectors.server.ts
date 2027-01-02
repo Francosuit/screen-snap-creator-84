@@ -1,6 +1,7 @@
 import { CHANNELS, CHANNEL_CAPABILITIES, isChannel } from './distribution';
 import type { ChannelCapability, ChannelId } from './distribution';
 import type { FeedClient } from './inbound.server';
+import type { DistributionDay, DistributionSnapshot } from './outbound';
 
 export interface ChannelEventInput { externalEventId: string; propertyId: string; kind: string; payload: Record<string, unknown> }
 /**
@@ -28,6 +29,10 @@ export interface ChannelConnector {
   // Outbound distribution.
   pushAvailability?(secrets: Readonly<Record<string, string>>, propertyId: string, days: { date: string; roomCode: string; available: number }[]): Promise<void>;
   pushRates?(secrets: Readonly<Record<string, string>>, propertyId: string, days: { date: string; rateCode: string; amount: number }[]): Promise<void>;
+  /** Canonical cents, currency and explicit restrictions; adapters translate official wire formats. */
+  pushRestrictions?(secrets: Readonly<Record<string, string>>, propertyId: string, days: readonly DistributionDay[]): Promise<void>;
+  /** Read-back is evidence only, never an inventory source or automatic repair. */
+  readDistribution?(secrets: Readonly<Record<string, string>>, propertyId: string): Promise<DistributionSnapshot>;
 }
 export type ConnectorRegistry = ReadonlyMap<string, ChannelConnector>;
 /** Validate implementation declarations, never partner access or a hotel's connection evidence. */
@@ -41,6 +46,8 @@ export function createConnectorRegistry(connectors: readonly ChannelConnector[])
     for (const capability of connector.capabilities) {
       const implemented = capability === 'availability' ? Boolean(connector.pushAvailability)
         : capability === 'rates' ? Boolean(connector.pushRates)
+        : capability === 'restrictions' ? Boolean(connector.pushRestrictions)
+        : capability === 'sync.status' ? Boolean(connector.readDistribution)
         : capability.startsWith('reservations.') ? Boolean(connector.toRevision && (connector.feed || (connector.verifyWebhook && connector.parseWebhook)))
         : false;
       if (!implemented) throw new Error('Connector capability has no implementation');

@@ -1,5 +1,15 @@
 # Roadmap
 
+## Integration Engine — preparación 02/01/2027
+- [x] Auditar y conservar registro, entrada idempotente, cifrado y panel existentes; documentar brechas concretas sin repetir suites históricas.
+- [x] Ampliar contrato existente para restricciones/read-back y preparar correspondencias comerciales y reconciliación pura, sin red ni escritura.
+- [x] Matriz oficial, arquitectura objetivo, credenciales pendientes y recorrido por hotel documentados en `docs/integration-engine-preparation-2027-01-02.md`.
+- [x] Ocho pruebas nuevas aprobadas, control automático build OK y diff sin errores; entrega preparada para commit confirmado al cierre.
+- [x] Decisión del propietario: solo canales directos; intermediarios únicamente en evaluación documental, sin adaptador.
+- [ ] Adaptadores oficiales, credenciales y conexión externa de prueba: esperan acceso y autorizaciones del proveedor/propietario.
+- [ ] Hub persistido, outbox, renovación, alertas y pantalla completa: requieren binding/autenticación oficiales y esquema/seguridad aislados; no desplegar borrador existente sin revisión.
+- [ ] Producción/piloto/publicación: continúan bloqueados por respaldo restaurado y autorización posterior.
+
 ## Misión maestra comercial — 01/01/2027
 - [x] Fase 1: mapa de conectividad existente y BOKKING identificado como API propia; solo lectura de metadatos, sin pruebas productivas.
 - [x] Fase 2, incremento 1: registro existente validado, capacidades sin implementación rechazadas; 5/5 pruebas nuevas y tipos correctos. Sin otro motor ni canales activos.

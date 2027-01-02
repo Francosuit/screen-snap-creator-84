@@ -27,7 +27,7 @@ export interface ChannelHubOverview {
 export const CHANNEL_ACCESS: Record<ChannelId, { blocker: string; url: string }> = {
   booking: { blocker: 'Booking.com tiene pausada la admisión de nuevos proveedores de conectividad y no acepta conexiones directas de un hotel individual.', url: 'https://connect.booking.com/?lang=en' },
   expedia: { blocker: 'Expedia Group exige alta como socio de conectividad: solicitud, revisión PCI, contrato de licencia y certificación antes de activar ninguna propiedad.', url: 'https://developers.expediagroup.com/supply/lodging/' },
-  airbnb: { blocker: 'Airbnb no acepta nuevas solicitudes de acceso a su API: solo trabaja con empresas a las que invita.', url: 'https://www.airbnb.com/partner' },
+  airbnb: { blocker: 'Airbnb evalúa a sus socios de software con requisitos técnicos, de integración y rendimiento. El acceso de Suite y la admisión de nuevas solicitudes están pendientes de confirmación.', url: 'https://www.airbnb.com/software-partners' },
 };
 
 export interface ChannelSummary { state: ChannelState; connection: HubConnection | null; roomMaps: HubMap[]; rateMaps: HubMap[]; pending: number; failed: number; processed: number; received: number }
